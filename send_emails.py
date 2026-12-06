@@ -1319,9 +1319,10 @@ def main(argv: list[str] | None = None) -> int:
                 source_desc = "built-in sample data (no pending rows in CSV)"
 
             greeting = get_greeting(override=args.greeting)
+            s_tpl, b_tpl, tpl_used = pick_template(chosen.title)
             subj, body = render_email(
-                subject_template,
-                body_template,
+                s_tpl,
+                b_tpl,
                 greeting=greeting,
                 name=chosen.name,
                 company=chosen.company,
@@ -1344,6 +1345,8 @@ def main(argv: list[str] | None = None) -> int:
 
             print(f"Sending test email using {source_desc}...")
             print(f"  To:         {test_to}")
+            if args.auto_template:
+                print(f"  Template:   {tpl_used}")
             print(f"  Subject:    {test_subject}")
             print(f"  Attachment: {resume_status}")
 

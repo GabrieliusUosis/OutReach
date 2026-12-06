@@ -751,6 +751,7 @@ class ShortcutsDialog(tk.Toplevel):
             ("Ctrl + F", "Jump to Recruiter search box"),
             ("Ctrl + N", "Add a new recruiter"),
             ("Ctrl + A", "Select all visible rows in table"),
+            ("Escape", "Clear current table selection"),
             ("Ctrl + Z", "Undo last table edit or delete"),
             ("F5", "Reload recruiters CSV from disk"),
             ("Delete", "Delete selected recruiter(s)"),
@@ -915,7 +916,7 @@ class RecruiterDialog(tk.Toplevel):
 
         fields = [
             ("Contact Name *", "name", "e.g. Amie Box ({first_name} = Amie)"),
-            ("Email Address *", "email", "e.g. amie@company.com"),
+            ("Email Address (optional)", "email", "Blank stays in 'No Email' until filled"),
             ("Company *", "company", "e.g. Jane Street"),
             ("Their Job Title (optional)", "title", "e.g. Campus Recruiter / CTO"),
             ("Target Role / Internship (optional)", "role", "Blank uses fallback role"),
@@ -992,10 +993,10 @@ class RecruiterDialog(tk.Toplevel):
         notes = " ".join(self.notes_text.get("1.0", "end-1c").splitlines()).strip()
 
         if not name:
-            self.error_lbl.configure(text="Please enter the recruiter's name.")
+            self.error_lbl.configure(text="Please enter the contact's name.")
             return
-        if not core.is_valid_email(email):
-            self.error_lbl.configure(text="Please enter a valid email address.")
+        if email and not core.is_valid_email(email):
+            self.error_lbl.configure(text="Please enter a valid email address (or leave blank for now).")
             return
         if not company:
             self.error_lbl.configure(text="Please enter the company name.")
@@ -1723,6 +1724,7 @@ class OutreachApp:
         self.root.bind_all("<Control-Z>", self._shortcut_undo)
         self.root.bind_all("<F5>", self._shortcut_reload)
         self.root.bind_all("<Control-slash>", self._shortcut_help)
+        self.root.bind_all("<Escape>", self._shortcut_escape)
 
     def _is_modal_open(self) -> bool:
         try:
@@ -1785,6 +1787,14 @@ class OutreachApp:
             return None
         ShortcutsDialog(self.root, self.ui_font, self.mono_font, self.theme, self.dpi_scale)
         return "break"
+
+    def _shortcut_escape(self, _event=None) -> str | None:
+        if self._is_modal_open():
+            return None
+        if self.active_view == "recruiters" and hasattr(self, "rec_tree") and self.rec_tree.selection():
+            self.clear_table_selection()
+            return "break"
+        return None
 
     def _if_ready(self, fn) -> None:
         if not self._rebuilding_ui and not getattr(self, "_destroyed", False):
@@ -2441,10 +2451,11 @@ class OutreachApp:
         self.rec_menu.add_separator()
         self.rec_menu.add_command(label="Open LinkedIn Profile ↗", command=self.open_selected_linkedin)
         self.rec_menu.add_command(label="Send Selected →", command=self.send_selected_from_table)
+        self.rec_menu.add_command(label="Clear Selection  (Esc)", command=self.clear_table_selection)
         self.rec_menu.add_separator()
         self.rec_menu.add_command(label="Delete", command=self.delete_selected_recruiters)
 
-        # Table footer with selection action ("Send Selected →")
+        # Table footer with selection action ("Clear" + "Send Selected →")
         tk.Frame(card.body, bg=t["border"], height=1).pack(fill="x")
         foot = tk.Frame(card.body, bg=t["surface_alt"], padx=self._s(12), pady=self._s(7))
         foot.pack(fill="x")
@@ -2454,8 +2465,14 @@ class OutreachApp:
         self.btn_send_selected = FlatButton(foot, "Send Selected →", self.send_selected_from_table, t, variant="chip", font_spec=(self.ui_font, 8, "bold"), padx=self._s(10), pady=self._s(2))
         self.btn_send_selected.pack(side="right")
         self.btn_send_selected.set_enabled(False)
+        self.btn_clear_table_sel = FlatButton(foot, "Clear", self.clear_table_selection, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(8), pady=self._s(2))
+        self._tip(self.btn_clear_table_sel, "Unselect all highlighted rows (Esc or click empty area)")
         self.rec_sel_lbl = tk.Label(foot, text="", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 8))
         self.rec_sel_lbl.pack(side="right", padx=(0, self._s(8)))
+
+        # Clicking neutral background outside the table clears row selection cleanly
+        for bg_w in (view, top, left, foot, self.rec_summary_lbl):
+            bg_w.bind("<Button-1>", lambda _e: self.clear_table_selection(), add="+")
 
         self._update_sort_headings()
 
@@ -3365,6 +3382,9 @@ class OutreachApp:
         self.btn_del_tpl.set_enabled(is_in_templates_dir and self.template_path.is_file())
 
     def _on_template_selected(self, _event=None) -> None:
+        if self.is_busy:
+            self.var_template_choice.set(self._current_template_label)
+            return
         chosen_label = self.var_template_choice.get()
         if chosen_label == self._current_template_label:
             return
@@ -3377,6 +3397,7 @@ class OutreachApp:
         self.template_path = target.resolve()
         self._refresh_template_selector()
         self.load_template_into_editor(silent_missing=False)
+        self.refresh_send_summary()
         self._set_status(f"Switched template to {chosen_label}", self.theme["text_secondary"])
 
     def switch_template_file(self) -> None:
@@ -3395,6 +3416,7 @@ class OutreachApp:
         self.template_path = Path(chosen).resolve()
         self._refresh_template_selector()
         self.load_template_into_editor(silent_missing=False)
+        self.refresh_send_summary()
         self._set_status(f"Switched template to {self.template_path.name}", self.theme["success"])
 
     def create_new_template(self) -> None:
@@ -3426,12 +3448,13 @@ class OutreachApp:
             "I've been looking into {company} and wanted to reach out directly. "
             "I'm currently exploring {role} and wondered if your team has anything open.\n\n"
             "I've attached my resume in case it's helpful.\n\n"
-            "[[Thanks for your time,|Best regards,]]\n{sender_name}\n"
+            "[[Thanks for your time,|Best regards,]]\n{signature}\n"
         )
         new_path.write_text(starter, encoding="utf-8")
         self.template_path = new_path
         self._refresh_template_selector()
         self.load_template_into_editor(silent_missing=False)
+        self.refresh_send_summary()
         self._set_status(f"Created template templates/{new_path.name}", self.theme["success"])
 
     def duplicate_template(self) -> None:
@@ -3459,9 +3482,13 @@ class OutreachApp:
         if new_path.exists():
             if not messagebox.askyesno("Overwrite?", f"Overwrite existing template {new_path.name}?", parent=self.root):
                 return
+        prev_path = self.template_path
         self.template_path = new_path
         if self.save_template():
             self._refresh_template_selector()
+            self.refresh_send_summary()
+        else:
+            self.template_path = prev_path
 
     def delete_active_template(self) -> None:
         if self.is_busy:
@@ -3480,6 +3507,7 @@ class OutreachApp:
         self.template_path = (self.base_dir / core.DEFAULT_TEMPLATE).resolve()
         self._refresh_template_selector()
         self.load_template_into_editor(silent_missing=True)
+        self.refresh_send_summary()
         self._set_status("Deleted template and switched back to Default.", self.theme["text_secondary"])
 
     def load_template_into_editor(self, *, silent_missing: bool = False) -> None:
@@ -3541,6 +3569,7 @@ class OutreachApp:
         self.template_dirty = False
         self.tpl_dirty_lbl.configure(text="")
         self._update_unsaved_banner()
+        self.refresh_send_summary()
         self._set_status(f"Saved template to {self.template_path.name}", self.theme["success"])
         return True
 
@@ -3786,16 +3815,24 @@ class OutreachApp:
             self._update_selection_bar()
         return "break"
 
+    def clear_table_selection(self) -> None:
+        if hasattr(self, "rec_tree") and self.rec_tree.selection():
+            self.rec_tree.selection_remove(*self.rec_tree.selection())
+            self._update_selection_bar()
+
     def _update_selection_bar(self) -> None:
         sel = self._selected_row_indices()
         if sel:
             self.rec_sel_lbl.configure(text=f"{len(sel)} selected")
             self.btn_send_selected.set_text(f"Send Selected ({len(sel)}) →")
             self.btn_send_selected.set_enabled(not self.is_busy)
+            if not self.btn_clear_table_sel.winfo_manager():
+                self.btn_clear_table_sel.pack(side="right", padx=(0, self._s(6)), before=self.rec_sel_lbl)
         else:
             self.rec_sel_lbl.configure(text="")
             self.btn_send_selected.set_text("Send Selected →")
             self.btn_send_selected.set_enabled(False)
+            self.btn_clear_table_sel.pack_forget()
 
     def _linkedin_col_id(self) -> str:
         # Columns are 1-indexed as '#1', '#2', ...
@@ -3819,8 +3856,11 @@ class OutreachApp:
 
     def _on_tree_click(self, event: tk.Event) -> None:
         region = self.rec_tree.identify("region", event.x, event.y)
+        iid = self.rec_tree.identify_row(event.y)
+        if not iid and region not in ("heading", "separator"):
+            self.clear_table_selection()
+            return
         if region == "cell" and self.rec_tree.identify_column(event.x) == self._linkedin_col_id():
-            iid = self.rec_tree.identify_row(event.y)
             if iid:
                 url = self._row_linkedin_url(int(iid))
                 if url:
@@ -3837,6 +3877,7 @@ class OutreachApp:
     def _on_tree_right_click(self, event: tk.Event) -> None:
         iid = self.rec_tree.identify_row(event.y)
         if not iid:
+            self.clear_table_selection()
             return
         if iid not in self.rec_tree.selection():
             self.rec_tree.selection_set(iid)
@@ -3928,6 +3969,9 @@ class OutreachApp:
             if status_lower == "replied":
                 skipped.append((csv_line, label, "already marked 'replied'"))
                 continue
+            if status_lower == "skip":
+                skipped.append((csv_line, label, "marked 'skip' (un-skip in Recruiters to send)"))
+                continue
             if not name or not company or not core.is_valid_email(email):
                 skipped.append((csv_line, label, "incomplete or invalid row"))
                 continue
@@ -3979,6 +4023,9 @@ class OutreachApp:
         t = self.theme
         self.reload_sent_log()
         self.selected_send_indices = {i for i in self.selected_send_indices if 0 <= i < len(self.csv_rows)}
+        if not self.selected_send_indices and self.var_send_scope.get() == "selected":
+            self.var_send_scope.set("all")
+            self.var_allow_followup_resend.set(False)
         self.refresh_recruiter_table()
 
         default_role = self.var_default_role.get().strip() or core.DEFAULT_ROLE_FALLBACK
@@ -4785,11 +4832,16 @@ class OutreachApp:
                 required=(cfg.resume_path is not None and self.var_attach_resume.get()),
             )
             subject_tpl, body_tpl = self._get_editor_template()
+            rec_pair, rec_label, fdr_pair, fdr_label = self._resolve_batch_templates(subject_tpl, body_tpl)
             name, _email, company, role, title = self._selected_preview_recruiter()
+            if fdr_pair is not None and fdr_label is not None and is_founder_or_eng_title(title):
+                used_subj_tpl, used_body_tpl, used_tpl_label = fdr_pair[0], fdr_pair[1], f"{fdr_label} (auto)"
+            else:
+                used_subj_tpl, used_body_tpl, used_tpl_label = rec_pair[0], rec_pair[1], rec_label
             greeting = core.get_greeting(override=self._selected_greeting_override())
             subj, body = core.render_email(
-                subject_tpl,
-                body_tpl,
+                used_subj_tpl,
+                used_body_tpl,
                 greeting=greeting,
                 name=name,
                 company=company,
@@ -4817,7 +4869,7 @@ class OutreachApp:
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start(12)
         self._set_progress(None, f"Sending test email to {test_to}…")
-        self.append_log(f"[TEST] Sending to {test_to} | Subject: {test_subject} | Attach: {resume_status}", "info")
+        self.append_log(f"[TEST] Sending to {test_to} | Template: {used_tpl_label} | Subject: {test_subject} | Attach: {resume_status}", "info")
 
         def worker() -> None:
             try:
