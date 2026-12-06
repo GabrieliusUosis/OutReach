@@ -1857,6 +1857,20 @@ class OutreachApp:
 
         self.ui_font, self.mono_font = pick_font_family(self.root)
         self.root.title(APP_NAME)
+        if sys.platform == "win32":
+            for cand_root in (
+                Path(getattr(sys, "_MEIPASS", "")) if getattr(sys, "_MEIPASS", None) else None,
+                Path(__file__).resolve().parent,
+                self.base_dir,
+            ):
+                if cand_root is not None:
+                    ico = cand_root / "assets" / "outreach.ico"
+                    if ico.is_file():
+                        try:
+                            self.root.iconbitmap(default=str(ico))
+                        except Exception:
+                            pass
+                        break
 
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()

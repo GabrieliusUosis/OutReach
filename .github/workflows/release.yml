@@ -1,0 +1,79 @@
+name: Build & Release OutReach.exe
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Verify syntax
+        run: python -m py_compile mail_providers.py send_emails.py app.py welcome_wizard.py
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build OutReach.exe
+        run: python -m PyInstaller --clean --noconfirm OutReach.spec
+
+      - name: Verify dist/OutReach.exe exists
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "dist/OutReach.exe")) {
+            Write-Error "dist/OutReach.exe was not produced!"
+            exit 1
+          }
+          $item = Get-Item "dist/OutReach.exe"
+          Write-Output "Built OutReach.exe ($([math]::Round($item.Length / 1MB, 2)) MB)"
+          Get-FileHash "dist/OutReach.exe" -Algorithm SHA256 | Out-File "dist/OutReach.exe.sha256.txt" -Encoding utf8
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OutReach-windows
+          path: |
+            dist/OutReach.exe
+            dist/OutReach.exe.sha256.txt
+
+      - name: Create GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "OutReach ${{ github.ref_name }}"
+          generate_release_notes: true
+          body: |
+            ## OutReach ${{ github.ref_name }} — Windows Standalone Release
+
+            **No Python install required!**
+
+            ### How to use
+            1. Download **`OutReach.exe`** below and place it inside its own folder (e.g. `Desktop\OutReach\`).
+            2. Double-click **`OutReach.exe`**. *(If Windows SmartScreen shows a warning because the `.exe` is unsigned, click **More info → Run anyway**.)*
+            3. On first launch, OutReach creates starter templates and a sample `recruiters.csv` beside the `.exe` and opens the 5-step **Welcome & Setup Wizard**.
+            4. All files (`.env`, `.outlook_token.json`, `recruiters.csv`, `sent_log.csv`, your CV PDFs) stay **100% locally** on your PC.
+
+            ### Highlights
+            - Supports **Gmail** (App Password), **Outlook / Hotmail / Microsoft 365** (OAuth 2.0 PKCE + Microsoft Graph), and **Proton Mail** (Bridge & custom-domain SMTP token) with isolated per-provider credentials
+            - Pre-send safety checks (forgot-attachment guard, `[placeholder]` / `TODO` guard, bounce-typo checker)
+            - 1-click **Queue Follow-ups** + automatic PDF skip on Follow Up templates
+            - **Multiple CV / resume PDFs** (per-template overrides, including `Auto-match by title` batches)
+            - Light & Dark mode, clickable status pills, saved-settings toast popup, and **Extras & Support** tab
+
+            Verify download integrity using `OutReach.exe.sha256.txt` if desired.
+          files: |
+            dist/OutReach.exe
+            dist/OutReach.exe.sha256.txt
