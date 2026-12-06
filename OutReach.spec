@@ -25,6 +25,10 @@ if ico_path.is_file():
 png_icon_path = root / "assets" / "outreach.png"
 if png_icon_path.is_file():
     datas.append((str(png_icon_path), "assets"))
+assets_dir = root / "assets"
+if assets_dir.is_dir():
+    for hdr_logo in sorted(assets_dir.glob("logo_hdr_*.png")):
+        datas.append((str(hdr_logo), "assets"))
 
 a = Analysis(
     [str(root / "app.py")],

@@ -7,6 +7,7 @@ Python standard library.
 
 from __future__ import annotations
 
+import sys
 import webbrowser
 from pathlib import Path
 import tkinter as tk
@@ -15,6 +16,41 @@ from tkinter import filedialog, ttk
 import send_emails as core
 
 APP_NAME = "OutReach"
+
+
+def load_brand_logo(
+    *,
+    is_dark: bool,
+    scale: float,
+    base_dir: Path | None = None,
+) -> tk.PhotoImage | None:
+    """Load the pre-sized transparent OutReach wordmark PNG for the active theme & DPI."""
+    mode = "dark" if is_dark else "light"
+    if scale >= 1.8:
+        tags = ("2x", "15x", "1x")
+    elif scale >= 1.25:
+        tags = ("15x", "1x", "2x")
+    else:
+        tags = ("1x", "15x", "2x")
+
+    roots: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        roots.append(Path(meipass))
+    roots.append(Path(__file__).resolve().parent)
+    if base_dir is not None:
+        roots.append(base_dir)
+
+    for tag in tags:
+        fname = f"logo_hdr_{mode}_{tag}.png"
+        for root_dir in roots:
+            cand = root_dir / "assets" / fname
+            if cand.is_file():
+                try:
+                    return tk.PhotoImage(file=str(cand))
+                except Exception:
+                    pass
+    return None
 
 TERMS_TEXT = """\
 Welcome to OutReach. Please read these plain-English terms before using the app:
@@ -294,18 +330,22 @@ class WelcomeOverlay(tk.Frame):
 
         brand = tk.Frame(hdr, bg=t["surface"])
         brand.pack(side="left")
-        tk.Label(
-            brand,
-            text="O",
-            bg=t["primary"],
-            fg="#FFFFFF",
-            font=(self.ui_font, 12, "bold"),
-            width=2,
-            padx=3,
-            pady=2,
-        ).pack(side="left", padx=(0, self._s(10)))
-        tk.Label(brand, text=APP_NAME, bg=t["surface"], fg=t["text"], font=(self.ui_font, 14, "bold")).pack(side="left")
-        tk.Label(brand, text="  ·  Setup & Guide", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 9)).pack(side="left", pady=(2, 0))
+        self._wiz_logo_img = load_brand_logo(is_dark=bool(t["is_dark"]), scale=self.scale, base_dir=self.base_dir)
+        if self._wiz_logo_img is not None:
+            tk.Label(brand, image=self._wiz_logo_img, bg=t["surface"], bd=0).pack(side="left")
+        else:
+            tk.Label(
+                brand,
+                text="O",
+                bg=t["primary"],
+                fg="#FFFFFF",
+                font=(self.ui_font, 12, "bold"),
+                width=2,
+                padx=3,
+                pady=2,
+            ).pack(side="left", padx=(0, self._s(10)))
+            tk.Label(brand, text=APP_NAME, bg=t["surface"], fg=t["text"], font=(self.ui_font, 14, "bold")).pack(side="left")
+        tk.Label(brand, text="  ·  Setup & Guide", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 9)).pack(side="left", pady=(self._s(4), 0))
 
         hdr_right = tk.Frame(hdr, bg=t["surface"])
         hdr_right.pack(side="right")

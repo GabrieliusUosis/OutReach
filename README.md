@@ -1,4 +1,12 @@
-# OutReach
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo_dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo_light.png">
+    <img alt="OutReach" src="assets/logo_light.png" height="84">
+  </picture>
+</p>
+
+<h1 align="center">OutReach</h1>
 
 A **100% local, zero-dependency** desktop app and Python CLI for sending personalized job and internship emails with your PDF CV/resume attached — supporting **Gmail**, **Outlook / Hotmail / Microsoft 365**, and **Proton Mail**.
 

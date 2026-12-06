@@ -33,7 +33,7 @@ except ImportError:
     winsound = None  # type: ignore[assignment]
 
 import send_emails as core
-from welcome_wizard import APP_NAME, WelcomeOverlay
+from welcome_wizard import APP_NAME, WelcomeOverlay, load_brand_logo
 
 SUPPORT_AUTHOR = "Gabrielius Uosis"
 SUPPORT_EMAIL = "gabrieliusuosis@gmail.com"
@@ -2660,23 +2660,27 @@ class OutreachApp:
         tk.Frame(self.root, bg=t["border"], height=1).pack(fill="x")
 
         brand = tk.Frame(header, bg=t["surface"])
-        brand.pack(side="left", pady=self._s(10))
+        brand.pack(side="left", pady=self._s(7))
 
-        tk.Label(
-            brand,
-            text="O",
-            bg=t["primary"],
-            fg="#FFFFFF",
-            font=(self.ui_font, 11, "bold"),
-            width=2,
-            padx=3,
-            pady=2,
-        ).pack(side="left", padx=(0, self._s(10)))
-
-        title_col = tk.Frame(brand, bg=t["surface"])
-        title_col.pack(side="left")
-        tk.Label(title_col, text=APP_NAME, bg=t["surface"], fg=t["text"], font=(self.ui_font, 12, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(title_col, text="Local email desktop sender", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w").pack(anchor="w")
+        self._header_logo_img = load_brand_logo(is_dark=bool(t["is_dark"]), scale=self.dpi_scale, base_dir=self.base_dir)
+        if self._header_logo_img is not None:
+            tk.Label(brand, image=self._header_logo_img, bg=t["surface"], bd=0).pack(anchor="w")
+            tk.Label(brand, text="Local email desktop sender", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 7), anchor="w").pack(anchor="w", padx=(2, 0))
+        else:
+            tk.Label(
+                brand,
+                text="O",
+                bg=t["primary"],
+                fg="#FFFFFF",
+                font=(self.ui_font, 11, "bold"),
+                width=2,
+                padx=3,
+                pady=2,
+            ).pack(side="left", padx=(0, self._s(10)))
+            title_col = tk.Frame(brand, bg=t["surface"])
+            title_col.pack(side="left")
+            tk.Label(title_col, text=APP_NAME, bg=t["surface"], fg=t["text"], font=(self.ui_font, 12, "bold"), anchor="w").pack(anchor="w")
+            tk.Label(title_col, text="Local email desktop sender", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w").pack(anchor="w")
 
         # Right side: theme toggle + status pills
         right_hdr = tk.Frame(header, bg=t["surface"])
