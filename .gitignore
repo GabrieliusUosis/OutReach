@@ -17,3 +17,28 @@ dist/
 # Python cache
 __pycache__/
 *.py[cod]
+
+# Local tooling, notes and caches
+*.md
+!README.md
+CLAUDE.md
+.claude/
+GEMINI.md
+.gemini/
+.idx/
+.agent/
+.agents/
+AGENTS.md
+.cursor/
+.cursorrules
+.windsurfrules
+.aider*
+.continue/
+.copilot/
+.github/copilot-instructions.md
+.impeccable/
+DESIGN.md
+DESIGN.json
+STRATEGY.md
+.codex/
+.jules/
