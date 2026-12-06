@@ -1,0 +1,3 @@
+name,email,company,title,role,linkedin,notes,status,sent_at
+Jordan Taylor,jordan.taylor@example.com,Acme Corp,Campus Recruiter (Tech),Software Engineering Internships,https://www.linkedin.com/in/jordan-taylor-example,Sample recruiter row — replace with real contacts,,
+Alex Rivera,alex.rivera@example.com,Northstar Labs,Co-Founder & CTO,,,Sample founder row (auto-matched to Founder Eng template),,

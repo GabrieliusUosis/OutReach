@@ -1,0 +1,10 @@
+Subject: [[Following up:|Quick follow-up:|Circling back:]] {role} at {company}
+
+[[Hi|Hello]] {first_name},
+
+[[Just sending a quick follow-up in case my last note got buried.|Hope your week is going well — wanted to briefly bump my earlier message.]] I'm still really interested in potential {role} at {company} and have re-attached my resume for convenience.
+
+No pressure at all if the team isn't hiring right now.
+
+[[Thanks again,|Best,|Appreciate your time,]]
+{signature}

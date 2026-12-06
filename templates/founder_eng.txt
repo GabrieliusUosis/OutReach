@@ -1,0 +1,10 @@
+Subject: [[{role} at {company}|Quick note about {role} at {company}|Exploring {role} at {company}]]
+
+[[Hi|Hello|{greeting}]] {first_name},
+
+[[I've been looking at what you're building at {company} and wanted to send a quick note.|I came across {company} recently and wanted to reach out directly.]] I'm exploring {role} and wondered if you're planning to bring anyone onto the team soon.
+
+I've attached my resume for a quick look — [[happy to keep it brief and share more about my projects if it's relevant.|no worries at all if the timing isn't right.]]
+
+[[Thanks,|Best,|Thanks for your time,]]
+{signature}

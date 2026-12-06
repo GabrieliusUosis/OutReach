@@ -1,0 +1,10 @@
+Subject: [[Reaching out about|Exploring|Quick question about]] {role} at {company}
+
+[[{greeting}|Hi|Hello]] {first_name},
+
+[[I've been following {company} for a bit and wanted to reach out directly.|I came across your profile while looking into {company}.]] I'm exploring full-time {role} and wondered whether your team is hiring or could point me toward the right person or application link.
+
+I've attached my resume with an overview of my background — [[happy to chat briefly if anything lines up.|would really appreciate any guidance either way.]]
+
+[[Best regards,|Thanks for your time,|Kind regards,]]
+{signature}

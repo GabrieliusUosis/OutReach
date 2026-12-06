@@ -1,0 +1,10 @@
+Subject: [[Quick question about|Reaching out about|Question about]] {role} at {company}
+
+[[{greeting}|Hi|Hello]] {first_name},
+
+[[I came across your profile while looking into {company} and wanted to reach out directly.|I've been looking into {company} recently and wanted to send a quick note.]] I'm currently exploring {role} and wondered if your team has anything open, or if there's someone best to speak with.
+
+I've attached my resume in case it's helpful. [[Happy to share more about my background if there might be a fit.|Even if nothing is open right now, I'd really appreciate any pointers on when to check back.]]
+
+[[Thanks for your time,|Thanks so much,|Best regards,]]
+{signature}
