@@ -238,25 +238,6 @@
       padding: 64px 0 36px;
       text-align: center;
     }
-    .eyebrow {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      background: var(--sage-soft);
-      color: var(--sage);
-      border: 1px solid var(--sage-border);
-      padding: 6px 14px;
-      border-radius: 999px;
-      font-size: 13px;
-      font-weight: 600;
-      margin-bottom: 24px;
-    }
-    .eyebrow-dot {
-      width: 7px;
-      height: 7px;
-      border-radius: 50%;
-      background: var(--sage);
-    }
 
     .hero-logo-wrap {
       margin: 0 auto 16px;
@@ -774,11 +755,6 @@
     <!-- Hero -->
     <section class="hero">
       <div class="container">
-        <div class="eyebrow">
-          <span class="eyebrow-dot"></span>
-          <span>100% Free &nbsp;·&nbsp; Hosted Locally on Your PC &nbsp;·&nbsp; <span id="versionBadge">v1.0.1</span></span>
-        </div>
-
         <div class="hero-logo-wrap">
           <img class="hero-logo logo-light" src="assets/logo_light.png" alt="OutReach logo" />
           <img class="hero-logo logo-dark" src="assets/logo_dark.png" alt="OutReach logo" />
@@ -1177,15 +1153,6 @@ python3 app.py</pre>
         }
       });
 
-      // Subtle non-blocking version badge update from GitHub Releases API
-      fetch("https://api.github.com/repos/GabrieliusUosis/OutReach/releases/latest")
-        .then(function (r) { return r.ok ? r.json() : null; })
-        .then(function (data) {
-          if (data && data.tag_name) {
-            document.getElementById("versionBadge").textContent = data.tag_name;
-          }
-        })
-        .catch(function () {});
     })();
   </script>
 </body>
