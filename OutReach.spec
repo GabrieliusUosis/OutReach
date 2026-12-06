@@ -1,10 +1,14 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""PyInstaller spec for building standalone OutReach.exe (Windows, one-file GUI).
+"""PyInstaller spec for building standalone OutReach (one-file GUI).
+
+Windows: dist/OutReach.exe · Linux: dist/OutReach · macOS: dist/OutReach.app
 
 Only safe starter files are bundled — private user data (.env, .outlook_token.json,
 template_pdfs.json, recruiters.csv, sent_log.csv, *.pdf) is NEVER included.
 """
 
+import os
+import sys
 from pathlib import Path
 
 root = Path(SPECPATH).resolve()
@@ -20,6 +24,7 @@ if tpl_dir.is_dir():
         datas.append((str(tpl_file), "templates"))
 
 ico_path = root / "assets" / "outreach.ico"
+icns_path = root / "assets" / "outreach.icns"
 if ico_path.is_file():
     datas.append((str(ico_path), "assets"))
 png_icon_path = root / "assets" / "outreach.png"
@@ -56,18 +61,54 @@ a = Analysis(
 
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    a.binaries,
-    a.datas,
-    [],
-    name="OutReach",
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=False,
-    console=False,
-    disable_windowed_traceback=False,
-    icon=str(ico_path) if ico_path.is_file() else None,
-)
+if sys.platform == "darwin":
+    # macOS: a one-folder build wrapped in an .app bundle (one-file .app bundles
+    # are deprecated by PyInstaller and start slowly).
+    exe = EXE(
+        pyz,
+        a.scripts,
+        [],
+        exclude_binaries=True,
+        name="OutReach",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=False,
+        disable_windowed_traceback=False,
+        icon=str(icns_path) if icns_path.is_file() else None,
+    )
+    coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="OutReach")
+    app_version = os.environ.get("OUTREACH_VERSION", "0.0.0").lstrip("v")
+    app = BUNDLE(
+        coll,
+        name="OutReach.app",
+        icon=str(icns_path) if icns_path.is_file() else None,
+        bundle_identifier="io.github.gabrieliusuosis.outreach",
+        info_plist={
+            "CFBundleName": "OutReach",
+            "CFBundleDisplayName": "OutReach",
+            "CFBundleShortVersionString": app_version,
+            "CFBundleVersion": app_version,
+            "NSHighResolutionCapable": True,
+            "NSRequiresAquaSystemAppearance": False,
+            "LSMinimumSystemVersion": "11.0",
+        },
+    )
+else:
+    # Windows (.exe) and Linux: a single self-contained executable.
+    exe = EXE(
+        pyz,
+        a.scripts,
+        a.binaries,
+        a.datas,
+        [],
+        name="OutReach",
+        debug=False,
+        bootloader_ignore_signals=False,
+        strip=False,
+        upx=False,
+        console=False,
+        disable_windowed_traceback=False,
+        icon=str(ico_path) if (ico_path.is_file() and sys.platform == "win32") else None,
+    )
