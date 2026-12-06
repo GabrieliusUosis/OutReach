@@ -482,6 +482,11 @@ MANAGED_ENV_KEYS = (
     "EMAIL_PASSWORD",
     "GMAIL_ADDRESS",
     "GMAIL_APP_PASSWORD",
+    "OUTLOOK_ADDRESS",
+    "PROTON_BRIDGE_ADDRESS",
+    "PROTON_BRIDGE_PASSWORD",
+    "PROTON_SMTP_ADDRESS",
+    "PROTON_SMTP_PASSWORD",
     "SMTP_HOST",
     "SMTP_PORT",
     "SMTP_SECURITY",
@@ -516,9 +521,6 @@ def sync_env_to_environ(data: dict[str, str]) -> None:
 
 def write_env_file(env_path: Path, data: dict[str, str]) -> None:
     provider = core.normalize_provider(data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
-    email_addr = (data.get("EMAIL_ADDRESS") or data.get("GMAIL_ADDRESS") or "").strip()
-    raw_pw = data.get("EMAIL_PASSWORD") if data.get("EMAIL_PASSWORD") else data.get("GMAIL_APP_PASSWORD", "")
-    email_pw = core.normalize_password(provider, raw_pw or "")
 
     lines = [
         f"# Saved by {APP_NAME} desktop app",
@@ -527,38 +529,34 @@ def write_env_file(env_path: Path, data: dict[str, str]) -> None:
         f"EMAIL_PROVIDER={format_env_value(provider)}",
     ]
 
-    if provider == "gmail":
-        lines.extend(
-            [
-                f"GMAIL_ADDRESS={format_env_value(email_addr)}",
-                f"GMAIL_APP_PASSWORD={format_env_value(email_pw)}",
-            ]
-        )
-    elif provider == "outlook":
-        lines.append(f"EMAIL_ADDRESS={format_env_value(email_addr)}")
-    else:
-        lines.extend(
-            [
-                f"EMAIL_ADDRESS={format_env_value(email_addr)}",
-                f"EMAIL_PASSWORD={format_env_value(email_pw)}",
-            ]
-        )
-        if provider == "proton_bridge":
-            spec = core.get_provider_spec("proton_bridge")
-            host = (data.get("SMTP_HOST") or spec.default_host).strip()
-            port = (data.get("SMTP_PORT") or str(spec.default_port)).strip()
-            sec = (data.get("SMTP_SECURITY") or spec.default_security).strip().lower()
-            lines.extend(
-                [
-                    f"SMTP_HOST={format_env_value(host)}",
-                    f"SMTP_PORT={format_env_value(port)}",
-                    f"SMTP_SECURITY={format_env_value(sec)}",
-                ]
-            )
-            if (data.get("SMTP_CA_CERT") or "").strip():
-                lines.append(f"SMTP_CA_CERT={format_env_value(data.get('SMTP_CA_CERT', ''))}")
+    # Store each provider under its own dedicated keys so switching providers
+    # never carries one provider's email or password into another.
+    for pkey in core.PROVIDER_KEYS:
+        addr_key, pw_key = core.get_provider_env_keys(pkey)
+        p_email, p_raw_pw = core.extract_provider_credentials(data, pkey, active_provider=provider)
+        p_pw = core.normalize_password(pkey, p_raw_pw) if pw_key is not None else ""
+        if pkey == provider or p_email or p_pw:
+            lines.append(f"{addr_key}={format_env_value(p_email)}")
+            if pw_key is not None:
+                lines.append(f"{pw_key}={format_env_value(p_pw)}")
 
-    # Preserve Outlook Client ID / tenant if configured (even when temporarily on another provider)
+    bridge_email, bridge_pw = core.extract_provider_credentials(data, "proton_bridge", active_provider=provider)
+    if provider == "proton_bridge" or bridge_email or bridge_pw or (data.get("SMTP_CA_CERT") or "").strip():
+        b_spec = core.get_provider_spec("proton_bridge")
+        host = (data.get("SMTP_HOST") or b_spec.default_host).strip()
+        port = (data.get("SMTP_PORT") or str(b_spec.default_port)).strip()
+        sec = (data.get("SMTP_SECURITY") or b_spec.default_security).strip().lower()
+        lines.extend(
+            [
+                f"SMTP_HOST={format_env_value(host)}",
+                f"SMTP_PORT={format_env_value(port)}",
+                f"SMTP_SECURITY={format_env_value(sec)}",
+            ]
+        )
+        if (data.get("SMTP_CA_CERT") or "").strip():
+            lines.append(f"SMTP_CA_CERT={format_env_value(data.get('SMTP_CA_CERT', ''))}")
+
+    # Preserve Outlook Client ID / tenant if configured (even when on another provider)
     outlook_cid = (data.get("OUTLOOK_CLIENT_ID") or "").strip()
     outlook_tenant = (data.get("OUTLOOK_TENANT") or "").strip()
     if provider == "outlook" or outlook_cid:
@@ -1845,6 +1843,7 @@ class OutreachApp:
         self.filter_pills: dict[str, FlatButton] = {}
         self.audience_pills: dict[str, FlatButton] = {}
         self._provider_buttons: dict[str, FlatButton] = {}
+        self._provider_creds: dict[str, tuple[str, str]] = {k: ("", "") for k in core.PROVIDER_KEYS}
         self.active_view = "recruiters"
         self.preview_indices: list[int] = []
         self._rebuilding_ui = False
@@ -1944,13 +1943,20 @@ class OutreachApp:
         self.close_welcome_wizard()
         init_data = dict(self.env_data)
         cur_provider = core.normalize_provider(self.var_provider.get())
-        init_data.setdefault("EMAIL_PROVIDER", cur_provider)
-        cur_email = self.var_gmail.get().strip()
-        cur_pw = self.var_app_password.get().strip()
-        init_data.setdefault("EMAIL_ADDRESS", cur_email)
-        init_data.setdefault("EMAIL_PASSWORD", cur_pw)
-        init_data.setdefault("GMAIL_ADDRESS", cur_email)
-        init_data.setdefault("GMAIL_APP_PASSWORD", cur_pw)
+        init_data["EMAIL_PROVIDER"] = cur_provider
+        # Snapshot per-provider creds (including live un-saved text for active provider)
+        for pkey in core.PROVIDER_KEYS:
+            addr_key, pw_key = core.get_provider_env_keys(pkey)
+            if pkey == cur_provider:
+                pe = self.var_gmail.get().strip()
+                pp = self.var_app_password.get() if pw_key is not None else ""
+            else:
+                pe, pp = self._provider_creds.get(pkey, ("", ""))
+            init_data[addr_key] = pe
+            if pw_key is not None:
+                init_data[pw_key] = pp
+        init_data.pop("EMAIL_ADDRESS", None)
+        init_data.pop("EMAIL_PASSWORD", None)
         init_data.setdefault("SMTP_HOST", self.var_smtp_host.get().strip())
         init_data.setdefault("SMTP_PORT", self.var_smtp_port.get().strip())
         init_data.setdefault("SMTP_SECURITY", self.var_smtp_security.get().strip())
@@ -2009,37 +2015,43 @@ class OutreachApp:
         merged["ONBOARDING_COMPLETED"] = "true"
 
         if apply_profile:
-            new_provider = core.normalize_provider(wiz_data.get("EMAIL_PROVIDER", existing.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER)))
             old_provider = core.normalize_provider(existing.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
+            new_provider = core.normalize_provider(wiz_data.get("EMAIL_PROVIDER", old_provider))
             merged["EMAIL_PROVIDER"] = new_provider
+            merged.pop("EMAIL_ADDRESS", None)
+            merged.pop("EMAIL_PASSWORD", None)
 
-            new_email = (wiz_data.get("EMAIL_ADDRESS") or wiz_data.get("GMAIL_ADDRESS") or "").strip()
-            new_pw = wiz_data.get("EMAIL_PASSWORD") or wiz_data.get("GMAIL_APP_PASSWORD") or ""
-            prev_pw = existing.get("EMAIL_PASSWORD") or existing.get("GMAIL_APP_PASSWORD") or ""
-            # Preserve existing secret when wizard password field was left blank for the same provider
-            if not new_pw and prev_pw and new_provider == old_provider:
-                new_pw = prev_pw
+            # Save each provider into its own isolated keys, never leaking across providers
+            for pkey in core.PROVIDER_KEYS:
+                addr_key, pw_key = core.get_provider_env_keys(pkey)
+                prev_email, prev_pw = core.extract_provider_credentials(existing, pkey, active_provider=old_provider)
+                if addr_key in wiz_data or (pw_key is not None and pw_key in wiz_data):
+                    w_email = (wiz_data.get(addr_key, "") or "").strip()
+                    w_pw = (wiz_data.get(pw_key, "") or "") if pw_key is not None else ""
+                elif pkey == new_provider and ("EMAIL_ADDRESS" in wiz_data or "EMAIL_PASSWORD" in wiz_data):
+                    w_email = (wiz_data.get("EMAIL_ADDRESS", "") or "").strip()
+                    w_pw = (wiz_data.get("EMAIL_PASSWORD", "") or "") if pw_key is not None else ""
+                else:
+                    w_email, w_pw = prev_email, prev_pw
 
-            if new_provider == "gmail":
-                merged["GMAIL_ADDRESS"] = new_email
-                merged["GMAIL_APP_PASSWORD"] = core.normalize_password("gmail", new_pw)
-                merged.pop("EMAIL_ADDRESS", None)
-                merged.pop("EMAIL_PASSWORD", None)
-            elif new_provider == "outlook":
-                merged["EMAIL_ADDRESS"] = new_email
-                merged.pop("EMAIL_PASSWORD", None)
-                merged.pop("GMAIL_ADDRESS", None)
-                merged.pop("GMAIL_APP_PASSWORD", None)
-            else:
-                merged["EMAIL_ADDRESS"] = new_email
-                merged["EMAIL_PASSWORD"] = core.normalize_password(new_provider, new_pw)
-                merged.pop("GMAIL_ADDRESS", None)
-                merged.pop("GMAIL_APP_PASSWORD", None)
-                if new_provider == "proton_bridge":
-                    b_spec = core.get_provider_spec("proton_bridge")
-                    merged["SMTP_HOST"] = (wiz_data.get("SMTP_HOST") or existing.get("SMTP_HOST") or b_spec.default_host).strip()
-                    merged["SMTP_PORT"] = (wiz_data.get("SMTP_PORT") or existing.get("SMTP_PORT") or str(b_spec.default_port)).strip()
-                    merged["SMTP_SECURITY"] = (wiz_data.get("SMTP_SECURITY") or existing.get("SMTP_SECURITY") or b_spec.default_security).strip().lower()
+                # Preserve existing secret if wizard password box for THAT same provider was left blank
+                if pw_key is not None and not w_pw and prev_pw:
+                    w_pw = prev_pw
+
+                if pkey == new_provider or w_email or w_pw:
+                    merged[addr_key] = w_email
+                    if pw_key is not None:
+                        merged[pw_key] = core.normalize_password(pkey, w_pw)
+                else:
+                    merged.pop(addr_key, None)
+                    if pw_key is not None:
+                        merged.pop(pw_key, None)
+
+            if new_provider == "proton_bridge":
+                b_spec = core.get_provider_spec("proton_bridge")
+                merged["SMTP_HOST"] = (wiz_data.get("SMTP_HOST") or existing.get("SMTP_HOST") or b_spec.default_host).strip()
+                merged["SMTP_PORT"] = (wiz_data.get("SMTP_PORT") or existing.get("SMTP_PORT") or str(b_spec.default_port)).strip()
+                merged["SMTP_SECURITY"] = (wiz_data.get("SMTP_SECURITY") or existing.get("SMTP_SECURITY") or b_spec.default_security).strip().lower()
 
             wiz_cid = (wiz_data.get("OUTLOOK_CLIENT_ID") or "").strip()
             if wiz_cid or new_provider == "outlook":
@@ -3547,18 +3559,49 @@ class OutreachApp:
         else:
             webbrowser.open(spec.help_url)
 
-    def _select_provider(self, provider_key: str) -> None:
+    def _select_provider(self, provider_key: str, *, carry_email: str | None = None) -> None:
         if self.is_busy:
             return
         key = core.normalize_provider(provider_key)
         prev = core.normalize_provider(self.var_provider.get())
+
+        if key != prev:
+            prev_saved_email, _prev_saved_pw = self._provider_creds.get(prev, ("", ""))
+            prev_pw_val = "" if prev == "outlook" else self.var_app_password.get()
+            if carry_email is not None:
+                # Auto-detect from typing a new provider's email: keep prev's stored email intact
+                self._provider_creds[prev] = (prev_saved_email, prev_pw_val)
+            else:
+                self._provider_creds[prev] = (self.var_gmail.get().strip(), prev_pw_val)
+
+            next_email, next_pw = self._provider_creds.get(key, ("", ""))
+            if carry_email is not None:
+                next_email = carry_email.strip()
+            elif not next_email and key == "outlook":
+                st = core.get_outlook_token_status(
+                    self.outlook_token_path,
+                    self.var_outlook_client_id.get().strip() or core.DEFAULT_OUTLOOK_CLIENT_ID,
+                )
+                next_email = st["email"]
+
+            self.var_gmail.set(next_email)
+            self.var_app_password.set("" if key == "outlook" else next_pw)
+            self._provider_creds[key] = (next_email, "" if key == "outlook" else next_pw)
+
+            # Re-mask password field whenever switching providers
+            if self.var_show_password.get():
+                self.var_show_password.set(False)
+                if hasattr(self, "pw_entry"):
+                    self.pw_entry.configure(show="•")
+                if hasattr(self, "btn_toggle_pw"):
+                    self.btn_toggle_pw.set_text("Show")
+
         self.var_provider.set(key)
         spec = core.get_provider_spec(key)
-        if key == "proton_bridge":
-            if not self.var_smtp_host.get().strip() or prev != "proton_bridge":
-                self.var_smtp_host.set(self.env_data.get("SMTP_HOST", spec.default_host) if prev == "proton_bridge" else spec.default_host)
-                self.var_smtp_port.set(self.env_data.get("SMTP_PORT", str(spec.default_port)) if prev == "proton_bridge" else str(spec.default_port))
-                self.var_smtp_security.set(self.env_data.get("SMTP_SECURITY", spec.default_security) if prev == "proton_bridge" else spec.default_security)
+        if key == "proton_bridge" and not self.var_smtp_host.get().strip():
+            self.var_smtp_host.set(self.env_data.get("SMTP_HOST", spec.default_host) or spec.default_host)
+            self.var_smtp_port.set(self.env_data.get("SMTP_PORT", str(spec.default_port)) or str(spec.default_port))
+            self.var_smtp_security.set(self.env_data.get("SMTP_SECURITY", spec.default_security) or spec.default_security)
         self._sync_provider_ui()
         self.login_status_lbl.configure(text="")
         self._update_settings_resume_hint()
@@ -3568,10 +3611,12 @@ class OutreachApp:
     def _auto_detect_provider_from_entry(self, _event=None) -> None:
         if self.is_busy or getattr(self, "_rebuilding_ui", False):
             return
-        detected = core.detect_provider_from_email(self.var_gmail.get())
+        typed = self.var_gmail.get().strip()
+        detected = core.detect_provider_from_email(typed)
         cur = core.normalize_provider(self.var_provider.get())
         if detected and detected != cur:
-            self._select_provider(detected)
+            # Move ONLY the newly typed email (never carry over another provider's password)
+            self._select_provider(detected, carry_email=typed)
             spec = core.get_provider_spec(detected)
             self._set_status(f"Switched email provider to {spec.label} based on address.", self.theme["text_secondary"])
 
@@ -3670,27 +3715,28 @@ class OutreachApp:
     def load_settings(self) -> None:
         self.env_data = read_env_dict(self.env_path)
         provider = core.normalize_provider(self.env_data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
-        spec = core.get_provider_spec(provider)
         self.var_provider.set(provider)
 
-        addr = (self.env_data.get("EMAIL_ADDRESS") or self.env_data.get("GMAIL_ADDRESS") or "").strip()
-        if not addr and provider == "outlook":
-            st = core.get_outlook_token_status(
-                self.outlook_token_path,
-                self.env_data.get("OUTLOOK_CLIENT_ID", "").strip() or core.DEFAULT_OUTLOOK_CLIENT_ID,
-            )
-            addr = st["email"]
+        # Populate isolated per-provider email/password slots (never bleed across providers)
+        outlook_cid = self.env_data.get("OUTLOOK_CLIENT_ID", "").strip() or core.DEFAULT_OUTLOOK_CLIENT_ID
+        self._provider_creds = {}
+        for pkey in core.PROVIDER_KEYS:
+            pe, pp = core.extract_provider_credentials(self.env_data, pkey, active_provider=provider)
+            if pkey == "outlook" and not pe:
+                st = core.get_outlook_token_status(self.outlook_token_path, outlook_cid)
+                pe = st["email"]
+            self._provider_creds[pkey] = (pe, "" if pkey == "outlook" else pp)
+
+        addr, pw = self._provider_creds[provider]
         self.var_gmail.set(addr)
         if not self.var_test_to.get().strip() or self.var_test_to.get().strip() == self._prev_gmail_for_test:
             self.var_test_to.set(addr)
         self._prev_gmail_for_test = addr
-
-        pw = self.env_data.get("EMAIL_PASSWORD") or self.env_data.get("GMAIL_APP_PASSWORD") or ""
         self.var_app_password.set(pw)
 
         bridge_spec = core.get_provider_spec("proton_bridge")
-        self.var_smtp_host.set(self.env_data.get("SMTP_HOST", bridge_spec.default_host if provider == "proton_bridge" else spec.default_host) or bridge_spec.default_host)
-        self.var_smtp_port.set(self.env_data.get("SMTP_PORT", str(bridge_spec.default_port if provider == "proton_bridge" else spec.default_port)) or str(bridge_spec.default_port))
+        self.var_smtp_host.set(self.env_data.get("SMTP_HOST", bridge_spec.default_host) or bridge_spec.default_host)
+        self.var_smtp_port.set(self.env_data.get("SMTP_PORT", str(bridge_spec.default_port)) or str(bridge_spec.default_port))
         sec_val = (self.env_data.get("SMTP_SECURITY") or bridge_spec.default_security).strip().lower()
         self.var_smtp_security.set(sec_val if sec_val in {"starttls", "ssl"} else "starttls")
 
@@ -3834,6 +3880,11 @@ class OutreachApp:
 
         raw_resume = self.var_resume_path.get().strip()
         provider = cfg.provider_key
+        self._provider_creds[provider] = (
+            cfg.gmail_address,
+            "" if provider == "outlook" else cfg.gmail_app_password,
+        )
+
         data: dict[str, str] = {
             "EMAIL_PROVIDER": provider,
             "SENDER_NAME": cfg.sender_name,
@@ -3850,20 +3901,24 @@ class OutreachApp:
             "USER_FIELD": self.user_field,
             "ONBOARDING_COMPLETED": "true" if self.onboarding_completed else "false",
         }
-        if provider == "gmail":
-            data["GMAIL_ADDRESS"] = cfg.gmail_address
-            data["GMAIL_APP_PASSWORD"] = cfg.gmail_app_password
-        elif provider == "outlook":
-            data["EMAIL_ADDRESS"] = cfg.gmail_address
-        else:
-            data["EMAIL_ADDRESS"] = cfg.gmail_address
-            data["EMAIL_PASSWORD"] = cfg.gmail_app_password
-            if provider == "proton_bridge":
-                data["SMTP_HOST"] = cfg.effective_smtp_host
-                data["SMTP_PORT"] = str(cfg.effective_smtp_port)
-                data["SMTP_SECURITY"] = cfg.effective_smtp_security
-                if (self.env_data.get("SMTP_CA_CERT") or "").strip():
-                    data["SMTP_CA_CERT"] = self.env_data["SMTP_CA_CERT"].strip()
+        # Persist each provider's own saved keys separately (never cross-contaminating)
+        for pkey in core.PROVIDER_KEYS:
+            addr_key, pw_key = core.get_provider_env_keys(pkey)
+            pe, pp = self._provider_creds.get(pkey, ("", ""))
+            clean_pw = core.normalize_password(pkey, pp) if pw_key is not None else ""
+            if pkey == provider or pe or clean_pw:
+                data[addr_key] = pe.strip()
+                if pw_key is not None:
+                    data[pw_key] = clean_pw
+
+        b_spec = core.get_provider_spec("proton_bridge")
+        b_email, b_pw = self._provider_creds.get("proton_bridge", ("", ""))
+        if provider == "proton_bridge" or b_email or b_pw or (self.env_data.get("SMTP_CA_CERT") or "").strip():
+            data["SMTP_HOST"] = (self.var_smtp_host.get().strip() or b_spec.default_host) if provider == "proton_bridge" else (self.env_data.get("SMTP_HOST") or self.var_smtp_host.get().strip() or b_spec.default_host)
+            data["SMTP_PORT"] = str(cfg.effective_smtp_port) if provider == "proton_bridge" else (self.env_data.get("SMTP_PORT") or str(b_spec.default_port))
+            data["SMTP_SECURITY"] = cfg.effective_smtp_security if provider == "proton_bridge" else (self.env_data.get("SMTP_SECURITY") or b_spec.default_security)
+            if (self.env_data.get("SMTP_CA_CERT") or "").strip():
+                data["SMTP_CA_CERT"] = self.env_data["SMTP_CA_CERT"].strip()
 
         if cfg.outlook_client_id or provider == "outlook":
             data["OUTLOOK_CLIENT_ID"] = cfg.outlook_client_id

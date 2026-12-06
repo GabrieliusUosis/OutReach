@@ -45,6 +45,7 @@ from mail_providers import (  # noqa: E402
     OUTLOOK_MAX_ATTACHMENT_BYTES,
     OUTLOOK_SETUP_GUIDE_TEXT,
     PROVIDERS,
+    PROVIDER_ENV_KEYS,
     PROVIDER_KEYS,
     PROVIDER_MAP,
     EmailAuthError,
@@ -53,8 +54,10 @@ from mail_providers import (  # noqa: E402
     SMTPSender,
     delete_outlook_token,
     detect_provider_from_email,
+    extract_provider_credentials,
     format_auth_error,
     get_outlook_token_status,
+    get_provider_env_keys,
     get_provider_spec,
     is_placeholder_secret,
     is_placeholder_sender_email,
@@ -1068,8 +1071,8 @@ def require_credentials(config: Config) -> None:
             raise ValueError(f"Outlook credentials are not ready:\n  - {joined}")
         return
 
-    addr_key = "GMAIL_ADDRESS" if spec.key == "gmail" else "EMAIL_ADDRESS"
-    pw_key = "GMAIL_APP_PASSWORD" if spec.key == "gmail" else "EMAIL_PASSWORD"
+    addr_key, raw_pw_key = get_provider_env_keys(spec.key)
+    pw_key = raw_pw_key or "EMAIL_PASSWORD"
 
     if not config.gmail_address or not is_valid_email(config.gmail_address):
         problems.append(f"{addr_key} is missing or invalid.")
@@ -1258,13 +1261,7 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
     provider = normalize_provider(os.environ.get("EMAIL_PROVIDER", DEFAULT_PROVIDER))
     spec = get_provider_spec(provider)
 
-    raw_email = os.environ.get("EMAIL_ADDRESS", "").strip()
-    if not raw_email:
-        raw_email = os.environ.get("GMAIL_ADDRESS", "").strip()
-
-    raw_pw = os.environ.get("EMAIL_PASSWORD", "")
-    if not raw_pw.strip():
-        raw_pw = os.environ.get("GMAIL_APP_PASSWORD", "")
+    raw_email, raw_pw = extract_provider_credentials(os.environ, provider, active_provider=provider)
     email_password = normalize_password(provider, raw_pw)
 
     smtp_host = os.environ.get("SMTP_HOST", "").strip()

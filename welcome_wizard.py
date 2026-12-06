@@ -202,8 +202,11 @@ class WelcomeOverlay(tk.Frame):
 
         init_prov = core.normalize_provider(initial_data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
         self.var_provider = tk.StringVar(value=init_prov)
-        init_email = (initial_data.get("EMAIL_ADDRESS") or initial_data.get("GMAIL_ADDRESS") or "").strip()
-        init_pw = initial_data.get("EMAIL_PASSWORD") or initial_data.get("GMAIL_APP_PASSWORD") or ""
+        self._wiz_provider_creds: dict[str, tuple[str, str]] = {}
+        for pkey in core.PROVIDER_KEYS:
+            pe, pp = core.extract_provider_credentials(initial_data, pkey, active_provider=init_prov)
+            self._wiz_provider_creds[pkey] = (pe, "" if pkey == "outlook" else pp)
+        init_email, init_pw = self._wiz_provider_creds[init_prov]
         bridge_spec = core.get_provider_spec("proton_bridge")
 
         self.var_name = tk.StringVar(value=initial_data.get("SENDER_NAME", ""))
@@ -243,15 +246,13 @@ class WelcomeOverlay(tk.Frame):
 
     def collect_data(self) -> dict[str, str]:
         prov = core.normalize_provider(self.var_provider.get())
-        email = self.var_gmail.get().strip()
-        pw = core.normalize_password(prov, self.var_app_pw.get())
-        return {
+        self._wiz_provider_creds[prov] = (
+            self.var_gmail.get().strip(),
+            "" if prov == "outlook" else self.var_app_pw.get(),
+        )
+        out: dict[str, str] = {
             "USER_FIELD": self.var_field.get().strip() or "stem",
             "EMAIL_PROVIDER": prov,
-            "EMAIL_ADDRESS": email,
-            "EMAIL_PASSWORD": pw,
-            "GMAIL_ADDRESS": email,
-            "GMAIL_APP_PASSWORD": pw,
             "SMTP_HOST": self.var_smtp_host.get().strip(),
             "SMTP_PORT": self.var_smtp_port.get().strip(),
             "SMTP_SECURITY": self.var_smtp_security.get().strip(),
@@ -264,6 +265,13 @@ class WelcomeOverlay(tk.Frame):
             "SIGNATURE_GITHUB": self.var_github.get().strip(),
             "SIGNATURE_PORTFOLIO": self.var_portfolio.get().strip(),
         }
+        for pkey in core.PROVIDER_KEYS:
+            addr_key, pw_key = core.get_provider_env_keys(pkey)
+            pe, pp = self._wiz_provider_creds.get(pkey, ("", ""))
+            out[addr_key] = pe.strip()
+            if pw_key is not None:
+                out[pw_key] = core.normalize_password(pkey, pp)
+        return out
 
     def _build_shell(self) -> None:
         t = self.theme
@@ -792,14 +800,39 @@ class WelcomeOverlay(tk.Frame):
         entry.pack(fill="x", ipady=self._s(2), pady=(0, self._s(7)))
         return entry
 
-    def _select_wiz_provider(self, key: str) -> None:
-        self.var_provider.set(core.normalize_provider(key))
+    def _select_wiz_provider(self, key: str, *, carry_email: str | None = None) -> None:
+        new_key = core.normalize_provider(key)
+        prev = core.normalize_provider(self.var_provider.get())
+        if new_key != prev:
+            prev_saved_email, _ = self._wiz_provider_creds.get(prev, ("", ""))
+            prev_pw = "" if prev == "outlook" else self.var_app_pw.get()
+            if carry_email is not None:
+                self._wiz_provider_creds[prev] = (prev_saved_email, prev_pw)
+            else:
+                self._wiz_provider_creds[prev] = (self.var_gmail.get().strip(), prev_pw)
+
+            next_email, next_pw = self._wiz_provider_creds.get(new_key, ("", ""))
+            if carry_email is not None:
+                next_email = carry_email.strip()
+            self.var_gmail.set(next_email)
+            self.var_app_pw.set("" if new_key == "outlook" else next_pw)
+            self._wiz_provider_creds[new_key] = (next_email, "" if new_key == "outlook" else next_pw)
+
+            if self.var_show_pw.get():
+                self.var_show_pw.set(False)
+                if hasattr(self, "wiz_pw_entry"):
+                    self.wiz_pw_entry.configure(show="•")
+                if hasattr(self, "wiz_pw_btn"):
+                    self.wiz_pw_btn.set_text("Show")
+
+        self.var_provider.set(new_key)
         self._sync_wiz_provider_ui()
 
     def _auto_detect_wiz_provider(self, _event=None) -> None:
-        detected = core.detect_provider_from_email(self.var_gmail.get())
+        typed = self.var_gmail.get().strip()
+        detected = core.detect_provider_from_email(typed)
         if detected and detected != core.normalize_provider(self.var_provider.get()):
-            self._select_wiz_provider(detected)
+            self._select_wiz_provider(detected, carry_email=typed)
 
     def _open_wiz_provider_help(self) -> None:
         spec = core.get_provider_spec(self.var_provider.get())

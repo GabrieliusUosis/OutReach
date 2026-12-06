@@ -236,6 +236,42 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
 
 PROVIDER_MAP: dict[str, ProviderSpec] = {spec.key: spec for spec in PROVIDERS}
 PROVIDER_KEYS: tuple[str, ...] = tuple(spec.key for spec in PROVIDERS)
+PROVIDER_ENV_KEYS: dict[str, tuple[str, str | None]] = {
+    "gmail": ("GMAIL_ADDRESS", "GMAIL_APP_PASSWORD"),
+    "outlook": ("OUTLOOK_ADDRESS", None),
+    "proton_bridge": ("PROTON_BRIDGE_ADDRESS", "PROTON_BRIDGE_PASSWORD"),
+    "proton_smtp": ("PROTON_SMTP_ADDRESS", "PROTON_SMTP_PASSWORD"),
+}
+
+
+def get_provider_env_keys(provider: str | None) -> tuple[str, str | None]:
+    """Return the dedicated (email_env_key, password_env_key_or_none) for a provider."""
+    return PROVIDER_ENV_KEYS[normalize_provider(provider)]
+
+
+def extract_provider_credentials(
+    env_map: dict[str, str] | os._Environ[str],
+    provider: str | None,
+    *,
+    active_provider: str | None = None,
+) -> tuple[str, str]:
+    """Read (email, password) strictly for the requested provider without cross-provider bleed.
+
+    Legacy generic EMAIL_ADDRESS / EMAIL_PASSWORD keys are honored ONLY for the
+    currently active provider; Gmail's keys are never copied to Outlook or Proton.
+    """
+    key = normalize_provider(provider)
+    addr_key, pw_key = PROVIDER_ENV_KEYS[key]
+    email = (env_map.get(addr_key, "") or "").strip()
+    pw = (env_map.get(pw_key, "") or "") if pw_key is not None else ""
+
+    if active_provider is not None and normalize_provider(active_provider) == key:
+        if not email:
+            email = (env_map.get("EMAIL_ADDRESS", "") or "").strip()
+        if pw_key is not None and not pw.strip():
+            pw = env_map.get("EMAIL_PASSWORD", "") or ""
+
+    return email, pw
 
 
 def normalize_provider(raw: str | None) -> str:
