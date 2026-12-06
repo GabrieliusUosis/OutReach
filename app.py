@@ -225,11 +225,11 @@ HEADER_ALIASES = {
 def pick_font_family(root: tk.Misc) -> tuple[str, str]:
     available = set(tkfont.families(root))
     ui_family = next(
-        (f for f in ("Segoe UI Variable Text", "Segoe UI", "Inter", "Arial") if f in available),
+        (f for f in ("Segoe UI Variable Text", "Segoe UI", "Inter", "Helvetica Neue", "Arial") if f in available),
         "TkDefaultFont",
     )
     mono_family = next(
-        (f for f in ("Cascadia Mono", "Consolas", "Courier New") if f in available),
+        (f for f in ("Cascadia Mono", "Consolas", "Menlo", "Courier New") if f in available),
         "TkFixedFont",
     )
     return ui_family, mono_family
@@ -589,6 +589,54 @@ def write_env_file(env_path: Path, data: dict[str, str]) -> None:
     env_path.write_text("\n".join(lines), encoding="utf-8")
 
 
+# On macOS, tk.Button is drawn by the native Aqua theme, which ignores custom
+# background colours (white text then lands on a white button).
+_USE_LABEL_BUTTONS = sys.platform == "darwin"
+
+
+def _install_macos_font_scaling() -> None:
+    """Make (family, size, ...) font tuples render at Windows' 96 DPI size on macOS.
+
+    Aqua Tk draws a 9pt font as 9px and ignores `tk scaling`, while Windows draws
+    it as 12px, so the whole UI looked ~25% smaller on a Mac. Scaling the tuples
+    where Tk receives them keeps every call site unchanged.
+    """
+    factor = 96.0 / 72.0
+
+    def scale(value):
+        if (
+            isinstance(value, tuple)
+            and len(value) >= 2
+            and isinstance(value[1], int)
+            and not isinstance(value[1], bool)
+            and value[1] > 0
+        ):
+            return (value[0], max(1, round(value[1] * factor)), *value[2:])
+        return value
+
+    def scale_opts(opts):
+        if isinstance(opts, dict) and "font" in opts:
+            return {**opts, "font": scale(opts["font"])}
+        return opts
+
+    orig_options = tk.Misc._options
+
+    def _options(self, cnf, kw=None):
+        return orig_options(self, scale_opts(cnf), scale_opts(kw))
+
+    orig_style_configure = ttk.Style.configure
+
+    def _style_configure(self, style, query_opt=None, **kw):
+        return orig_style_configure(self, style, query_opt, **scale_opts(kw))
+
+    tk.Misc._options = _options
+    ttk.Style.configure = _style_configure
+
+
+if sys.platform == "darwin":
+    _install_macos_font_scaling()
+
+
 class FlatButton(tk.Frame):
     """Crisp flat button with 1px border, hover state, and clean focus ring."""
 
@@ -634,7 +682,17 @@ class FlatButton(tk.Frame):
         if width is not None:
             btn_kwargs["width"] = width
 
-        self.button = tk.Button(self, **btn_kwargs)
+        if _USE_LABEL_BUTTONS:
+            # macOS Aqua draws tk.Button natively and ignores bg colours, so a
+            # Label with click/keyboard bindings keeps the themed look readable.
+            del btn_kwargs["command"]
+            self.button = tk.Label(self, **btn_kwargs)
+            self.button.bind("<ButtonPress-1>", self._on_press)
+            self.button.bind("<ButtonRelease-1>", self._on_release)
+            self.button.bind("<KeyPress-space>", lambda _e: self._on_click())
+            self.button.bind("<KeyPress-Return>", lambda _e: self._on_click())
+        else:
+            self.button = tk.Button(self, **btn_kwargs)
         self.button.pack(fill="both", expand=True)
 
         self.button.bind("<Enter>", self._on_enter)
@@ -697,6 +755,20 @@ class FlatButton(tk.Frame):
     def _on_click(self) -> None:
         if self._enabled and self._command:
             self._command()
+
+    def _on_press(self, _event=None) -> None:
+        if self._enabled:
+            self.button.focus_set()
+            self.button.configure(bg=self._palette["hover"])
+
+    def _on_release(self, event) -> None:
+        if not self._enabled:
+            return
+        w = self.button
+        inside = 0 <= event.x < w.winfo_width() and 0 <= event.y < w.winfo_height()
+        w.configure(bg=self._palette["hover"] if inside else self._palette["bg"])
+        if inside:
+            self._on_click()
 
     def _on_enter(self, _event=None) -> None:
         if self._enabled:
