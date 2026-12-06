@@ -11,6 +11,7 @@ import csv
 import ctypes
 import datetime as dt
 import io
+import json
 import os
 import queue
 import random
@@ -1089,6 +1090,17 @@ class RecruiterDialog(tk.Toplevel):
         if email and not core.is_valid_email(email):
             self.error_lbl.configure(text="Please enter a valid email address (or leave blank for now).")
             return
+        if email:
+            typo_warn = core.check_email_typo(email)
+            if typo_warn:
+                keep = messagebox.askyesno(
+                    "Possible Email Typo",
+                    f"{typo_warn}\n\nSave '{email}' anyway?",
+                    parent=self,
+                )
+                if not keep:
+                    self.error_lbl.configure(text=typo_warn)
+                    return
         if not company:
             self.error_lbl.configure(text="Please enter the company name.")
             return
@@ -1349,6 +1361,8 @@ class ConfirmSendDialog(tk.Toplevel):
         reroll_fn=None,
         followup_emails: set[str] | None = None,
         item_templates: list[str] | None = None,
+        item_attachments: list[str] | None = None,
+        safety_warnings: list[str] | None = None,
     ) -> None:
         super().__init__(parent)
         self.theme = theme
@@ -1356,6 +1370,8 @@ class ConfirmSendDialog(tk.Toplevel):
         self.rendered_items = list(rendered_items)
         self.followup_emails = followup_emails or set()
         self.item_templates = list(item_templates) if item_templates else None
+        self.item_attachments = list(item_attachments) if item_attachments else None
+        self.safety_warnings = list(safety_warnings) if safety_warnings else []
         self.confirmed = False
         self._armed = False
         self._selected_idx = 0
@@ -1392,6 +1408,40 @@ class ConfirmSendDialog(tk.Toplevel):
             f"Today after: {sent_today + count} / {daily_limit}"
         )
         tk.Label(meta, text=summary_line, bg=theme["surface_alt"], fg=theme["text_secondary"], font=(ui_font, 8, "bold"), anchor="w", justify="left", wraplength=s(830)).pack(fill="x")
+
+        if self.safety_warnings:
+            warn_box = tk.Frame(
+                box,
+                bg=theme["warn_bg"],
+                padx=s(12),
+                pady=s(7),
+                highlightbackground=theme["warn_border"],
+                highlightthickness=1,
+            )
+            warn_box.pack(fill="x", pady=(0, s(8)))
+            shown = self.safety_warnings[:4]
+            extra = len(self.safety_warnings) - len(shown)
+            body_txt = "\n".join(f"• {w}" for w in shown)
+            if extra > 0:
+                body_txt += f"\n• …and {extra} more warning(s) — check highlighted recipients below."
+            tk.Label(
+                warn_box,
+                text="⚠ Pre-send safety check — double-check before continuing:",
+                bg=theme["warn_bg"],
+                fg=theme["warn"],
+                font=(ui_font, 8, "bold"),
+                anchor="w",
+            ).pack(fill="x")
+            tk.Label(
+                warn_box,
+                text=body_txt,
+                bg=theme["warn_bg"],
+                fg=theme["text"],
+                font=(ui_font, 8),
+                anchor="w",
+                justify="left",
+                wraplength=s(825),
+            ).pack(fill="x", pady=(1, 0))
 
         # Split pane: left = recipient list, right = exact rendered email preview
         split = tk.Frame(box, bg=theme["surface"])
@@ -1430,7 +1480,8 @@ class ConfirmSendDialog(tk.Toplevel):
                 tname = self.item_templates[i - 1]
                 short_t = "Fdr" if "founder" in tname.lower() else tname.split(" ")[0][:8]
                 badge = f" [{short_t}]{badge}"
-            self.listbox.insert("end", f" {i:>2}. {rec.name} — {rec.company}{badge}")
+            warn_mark = " ⚠" if (core.check_email_typo(rec.email) or core.find_unfilled_placeholders(_subj, _body)) else ""
+            self.listbox.insert("end", f" {i:>2}. {rec.name} — {rec.company}{badge}{warn_mark}")
         self.listbox.bind("<<ListboxSelect>>", self._on_select)
 
         right_wrap = tk.Frame(split, bg=theme["border"], padx=1, pady=1)
@@ -1448,6 +1499,10 @@ class ConfirmSendDialog(tk.Toplevel):
         self.lbl_to.pack(fill="x")
         self.lbl_subj = tk.Label(pv_meta, text="", bg=theme["surface_alt"], fg=theme["text"], font=(ui_font, 9, "bold"), anchor="w", justify="left", wraplength=s(450))
         self.lbl_subj.pack(fill="x", pady=(2, 0))
+        self.lbl_att_item = tk.Label(pv_meta, text="", bg=theme["surface_alt"], fg=theme["text_muted"], font=(ui_font, 7), anchor="w", justify="left", wraplength=s(450))
+        if self.item_attachments is not None:
+            self.lbl_att_item.pack(fill="x", pady=(2, 0))
+        self.lbl_item_warn = tk.Label(pv_meta, text="", bg=theme["surface_alt"], fg=theme["warn"], font=(ui_font, 7, "bold"), anchor="w", justify="left", wraplength=s(450))
         tk.Frame(right_wrap, bg=theme["border"], height=1).pack(fill="x")
 
         pv_body_frame = tk.Frame(right_wrap, bg=theme["input_bg"])
@@ -1517,6 +1572,23 @@ class ConfirmSendDialog(tk.Toplevel):
         title_part = f" ({rec.title})" if rec.title else ""
         self.lbl_to.configure(text=f"To: {rec.name}{title_part} <{rec.email}>{tpl_part}{fup}")
         self.lbl_subj.configure(text=f"Subject: {subj}")
+        if self.item_attachments is not None and idx < len(self.item_attachments):
+            self.lbl_att_item.configure(text=f"Attach: {self.item_attachments[idx]}")
+        per_warns: list[str] = []
+        tw = core.check_email_typo(rec.email)
+        if tw:
+            per_warns.append(tw)
+        ph = core.find_unfilled_placeholders(subj, body)
+        if ph:
+            per_warns.append(f"Unfilled placeholder: {', '.join(ph[:3])}")
+        if self.item_attachments is not None and idx < len(self.item_attachments) and self.item_attachments[idx].startswith("None") and core.mentions_attachment(subj, body):
+            per_warns.append("Mentions attachment, but no PDF is attached")
+        if per_warns:
+            self.lbl_item_warn.configure(text="⚠ " + "  ·  ".join(per_warns))
+            if not self.lbl_item_warn.winfo_manager():
+                self.lbl_item_warn.pack(fill="x", pady=(2, 0))
+        elif self.lbl_item_warn.winfo_manager():
+            self.lbl_item_warn.pack_forget()
         self.body_preview.configure(state="normal")
         self.body_preview.delete("1.0", "end")
         self.body_preview.insert("1.0", body.rstrip("\n"))
@@ -1706,13 +1778,53 @@ class OutlookSetupGuideDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _e: self.destroy())
 
 
+def get_default_base_dir() -> Path:
+    """Return writable workspace folder (next to OutReach.exe when frozen, else script dir)."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def seed_bundled_starter_files(base_dir: Path) -> None:
+    """When launched as a frozen PyInstaller .exe, copy missing starter files beside the exe."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if not meipass:
+        return
+    bundle_dir = Path(meipass)
+    for rel_name in (core.DEFAULT_TEMPLATE, "recruiters.example.csv", ".env.example"):
+        src = bundle_dir / rel_name
+        dst = base_dir / rel_name
+        if src.is_file() and not dst.exists():
+            try:
+                shutil.copy2(src, dst)
+            except OSError:
+                pass
+    src_tpls = bundle_dir / TEMPLATES_DIR_NAME
+    dst_tpls = base_dir / TEMPLATES_DIR_NAME
+    if src_tpls.is_dir():
+        try:
+            dst_tpls.mkdir(parents=True, exist_ok=True)
+            for src_file in src_tpls.glob("*.txt"):
+                dst_file = dst_tpls / src_file.name
+                if not dst_file.exists():
+                    shutil.copy2(src_file, dst_file)
+        except OSError:
+            pass
+
+
 class OutreachApp:
     def __init__(self, root: tk.Tk, base_dir: Path | None = None, *, skip_welcome: bool = False) -> None:
         self.root = root
-        self.base_dir = (base_dir or Path(__file__).resolve().parent).resolve()
+        self.base_dir = (base_dir or get_default_base_dir()).resolve()
+        if base_dir is None:
+            seed_bundled_starter_files(self.base_dir)
 
         self.env_path = self.base_dir / core.DEFAULT_ENV
         self.outlook_token_path = self.base_dir / core.DEFAULT_OUTLOOK_TOKEN_FILE
+        self.template_pdf_map_path = self.base_dir / core.DEFAULT_TEMPLATE_PDF_MAP
+        self.template_pdf_map: dict[str, str] = self._load_template_pdf_map()
+        self._attach_before_followup: bool | None = None
+        self._auto_unchecked_followup_pdf: bool = False
         self.csv_path = self.base_dir / core.DEFAULT_CSV
         self.template_path = (self.base_dir / core.DEFAULT_TEMPLATE).resolve()
         self.log_path = self.base_dir / core.DEFAULT_LOG
@@ -2940,6 +3052,8 @@ class OutreachApp:
         self.btn_send_selected = FlatButton(foot, "Send Selected →", self.send_selected_from_table, t, variant="chip", font_spec=(self.ui_font, 8, "bold"), padx=self._s(10), pady=self._s(2))
         self.btn_send_selected.pack(side="right")
         self.btn_send_selected.set_enabled(False)
+        self.btn_queue_followups_rec = FlatButton(foot, "Queue Follow-ups →", self.queue_due_followups, t, variant="secondary", font_spec=(self.ui_font, 8, "bold"), padx=self._s(9), pady=self._s(2))
+        self._tip(self.btn_queue_followups_rec, "1-click: select all due follow-ups, switch to Follow Up template, and untick PDF attachment")
         self.btn_clear_table_sel = FlatButton(foot, "Clear", self.clear_table_selection, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(8), pady=self._s(2))
         self._tip(self.btn_clear_table_sel, "Unselect all highlighted rows (Esc or click empty area)")
         self.rec_sel_lbl = tk.Label(foot, text="", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 8))
@@ -3110,8 +3224,11 @@ class OutreachApp:
         tk.Label(att_row, text="Attach:", width=8, anchor="w", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 9)).pack(side="left")
         self.pv_att_lbl = tk.Label(att_row, text="", anchor="w", justify="left", wraplength=self._s(280), bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8))
         self.pv_att_lbl.pack(side="left", fill="x", expand=True)
-        self.btn_pv_open_pdf = FlatButton(att_row, "Open PDF", self.open_resume_pdf, t, variant="secondary", font_spec=(self.ui_font, 7, "bold"), padx=self._s(6), pady=1)
-        self.btn_pv_open_pdf.pack(side="right", padx=(self._s(6), 0))
+        self.btn_pv_open_pdf = FlatButton(att_row, "Open PDF", self.open_active_template_pdf, t, variant="secondary", font_spec=(self.ui_font, 7, "bold"), padx=self._s(6), pady=1)
+        self.btn_pv_open_pdf.pack(side="right", padx=(self._s(4), 0))
+        self.btn_pv_change_pdf = FlatButton(att_row, "PDF ▾", self._show_template_pdf_menu, t, variant="secondary", font_spec=(self.ui_font, 7, "bold"), padx=self._s(6), pady=1)
+        self.btn_pv_change_pdf.pack(side="right", padx=(self._s(4), 0))
+        self._tip(self.btn_pv_change_pdf, "Assign a custom PDF resume (or none) specifically for this template")
 
         pv_body_border = tk.Frame(pv_card.body, bg=t["border"], padx=1, pady=1)
         pv_body_border.pack(fill="both", expand=True)
@@ -3218,6 +3335,8 @@ class OutreachApp:
         self.rb_selected.pack(side="left")
         self.btn_clear_sel_scope = FlatButton(scope_row, "Clear", self.clear_selected_scope, t, variant="secondary", font_spec=(self.ui_font, 7), padx=self._s(6), pady=1)
         self.btn_clear_sel_scope.pack(side="left", padx=(self._s(6), 0))
+        self.btn_queue_followups_send = FlatButton(scope_row, "Follow-ups (0)", self.queue_due_followups, t, variant="chip", font_spec=(self.ui_font, 7, "bold"), padx=self._s(8), pady=1)
+        self._tip(self.btn_queue_followups_send, "Select all due follow-ups, load Follow Up template, and auto-skip PDF")
 
         tpl_box = tk.Frame(scope_row, bg=t["surface"])
         tpl_box.pack(side="right")
@@ -3273,7 +3392,7 @@ class OutreachApp:
         att_top = tk.Frame(c4, bg=t["surface"])
         att_top.pack(fill="x")
         ttk.Checkbutton(att_top, text="Attach PDF resume", variable=self.var_attach_resume, style="Modern.TCheckbutton").pack(side="left")
-        self.btn_send_open_pdf = FlatButton(att_top, "Open PDF", self.open_resume_pdf, t, variant="secondary", font_spec=(self.ui_font, 7, "bold"), padx=self._s(7), pady=1)
+        self.btn_send_open_pdf = FlatButton(att_top, "Open PDF", self.open_active_template_pdf, t, variant="secondary", font_spec=(self.ui_font, 7, "bold"), padx=self._s(7), pady=1)
         self.btn_send_open_pdf.pack(side="left", padx=(self._s(8), 0))
 
         self.send_resume_lbl = tk.Label(c4, text="", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w", justify="left", wraplength=self._s(420))
@@ -4321,6 +4440,152 @@ class OutreachApp:
         self.refresh_all_indicators()
         self.update_live_preview()
 
+    def _load_template_pdf_map(self) -> dict[str, str]:
+        if not self.template_pdf_map_path.is_file():
+            return {}
+        try:
+            raw = json.loads(self.template_pdf_map_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return {str(k): str(v) for k, v in raw.items()}
+        except (OSError, json.JSONDecodeError):
+            pass
+        return {}
+
+    def _save_template_pdf_map(self) -> None:
+        try:
+            if not self.template_pdf_map:
+                if self.template_pdf_map_path.exists():
+                    self.template_pdf_map_path.unlink()
+                return
+            self.template_pdf_map_path.write_text(
+                json.dumps(self.template_pdf_map, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+        except OSError as exc:
+            messagebox.showwarning("Could Not Save PDF Mapping", str(exc), parent=self.root)
+
+    def _template_pdf_key(self, tpl_path: Path) -> str:
+        resolved = tpl_path.resolve()
+        try:
+            return resolved.relative_to(self.base_dir).as_posix()
+        except ValueError:
+            return str(resolved)
+
+    def set_template_pdf_override(self, tpl_path: Path, pdf_value: str | None) -> None:
+        """Set a per-template PDF override (str path, '' for none, or None to use Settings default)."""
+        key = self._template_pdf_key(tpl_path)
+        if pdf_value is None:
+            self.template_pdf_map.pop(key, None)
+        else:
+            self.template_pdf_map[key] = pdf_value.strip()
+        self._save_template_pdf_map()
+        self.refresh_all_indicators()
+        self.update_live_preview()
+
+    def _resolve_pdf_for_template(
+        self,
+        tpl_path: Path,
+        *,
+        respect_global_attach: bool = True,
+    ) -> tuple[Path | None, str]:
+        """Return (resolved_pdf_path_or_none, mode) where mode is 'off'|'none'|'custom'|'default'."""
+        if respect_global_attach and not self.var_attach_resume.get():
+            return None, "off"
+        key = self._template_pdf_key(tpl_path)
+        if key in self.template_pdf_map:
+            raw = self.template_pdf_map[key].strip()
+            if not raw:
+                return None, "none"
+            return core.resolve_path(raw, self.base_dir), "custom"
+        raw_default = self.var_resume_path.get().strip()
+        if not raw_default:
+            return None, "default"
+        return core.resolve_path(raw_default, self.base_dir), "default"
+
+    def _show_template_pdf_menu(self) -> None:
+        t = self.theme
+        menu = tk.Menu(
+            self.root,
+            tearoff=0,
+            bg=t["surface"],
+            fg=t["text"],
+            activebackground=t["primary"],
+            activeforeground="#FFFFFF",
+            font=(self.ui_font, 8),
+        )
+        key = self._template_pdf_key(self.template_path)
+        has_override = key in self.template_pdf_map
+        def_name = Path(self.var_resume_path.get().strip()).name if self.var_resume_path.get().strip() else "None"
+        menu.add_command(label="Choose custom PDF for this template…", command=self._browse_template_pdf)
+        menu.add_command(
+            label="No PDF for this template",
+            command=lambda: (
+                self.set_template_pdf_override(self.template_path, ""),
+                self._show_toast("✓ Template PDF updated", subtitle=f"{self.template_path.name} → No PDF"),
+            ),
+        )
+        menu.add_separator()
+        menu.add_command(
+            label=f"Use Settings default ({def_name})" + ("  ✓" if not has_override else ""),
+            command=lambda: (
+                self.set_template_pdf_override(self.template_path, None),
+                self._show_toast("✓ Using default PDF", subtitle=f"{self.template_path.name} → {def_name}"),
+            ),
+        )
+        w = self.btn_pv_change_pdf
+        try:
+            menu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height() + 2)
+        finally:
+            menu.grab_release()
+
+    def _browse_template_pdf(self) -> None:
+        chosen = filedialog.askopenfilename(
+            parent=self.root,
+            title=f"Select PDF for {self.template_path.name}",
+            initialdir=str(self.base_dir),
+            filetypes=[("PDF files", "*.pdf"), ("All files", "*.*")],
+        )
+        if not chosen:
+            return
+        path = Path(chosen).resolve()
+        try:
+            stored = str(path.relative_to(self.base_dir))
+        except ValueError:
+            stored = str(path)
+        self.set_template_pdf_override(self.template_path, stored)
+        self._show_toast("✓ Custom PDF assigned", subtitle=f"{self.template_path.name} → {path.name}")
+
+    def _apply_followup_pdf_default(self, prev_path: Path | None, new_path: Path) -> None:
+        """Auto-untick PDF attachment when switching to a Follow Up template; restore on return."""
+        was_fup = prev_path is not None and core.is_followup_template_path(prev_path)
+        now_fup = core.is_followup_template_path(new_path)
+        key = self._template_pdf_key(new_path)
+        has_custom_pdf = key in self.template_pdf_map and bool(self.template_pdf_map[key].strip())
+        if now_fup and not was_fup and not has_custom_pdf:
+            if self.var_attach_resume.get():
+                self._attach_before_followup = True
+                self._auto_unchecked_followup_pdf = True
+                self.var_attach_resume.set(False)
+        elif not now_fup and was_fup:
+            if self._auto_unchecked_followup_pdf and self._attach_before_followup is True:
+                self.var_attach_resume.set(True)
+            self._auto_unchecked_followup_pdf = False
+            self._attach_before_followup = None
+
+    def open_active_template_pdf(self) -> None:
+        path, mode = self._resolve_pdf_for_template(self.template_path, respect_global_attach=False)
+        if mode == "none":
+            messagebox.showinfo("No PDF for Template", f"{self.template_path.name} is set to send without a PDF attachment.\nUse 'PDF ▾' in Templates to change it.", parent=self.root)
+            return
+        if path is None:
+            messagebox.showinfo("No Resume Configured", "Choose a PDF resume file in Settings first.", parent=self.root)
+            return
+        try:
+            open_local_file(path)
+            self._set_status(f"Opened {path.name}", self.theme["text_secondary"])
+        except Exception as exc:
+            messagebox.showerror("Could Not Open PDF", str(exc), parent=self.root)
+
     def open_resume_pdf(self) -> None:
         raw = self.var_resume_path.get().strip()
         if not raw:
@@ -4462,10 +4727,12 @@ class OutreachApp:
         target = next((p for lbl, p in self.template_choices if lbl == chosen_label), None)
         if target is None:
             return
+        prev_tpl = self.template_path
         self.template_path = target.resolve()
+        self._apply_followup_pdf_default(prev_tpl, self.template_path)
         self._refresh_template_selector()
         self.load_template_into_editor(silent_missing=False)
-        self.refresh_send_summary()
+        self.refresh_all_indicators()
         self._set_status(f"Switched template to {chosen_label}", self.theme["text_secondary"])
 
     def switch_template_file(self) -> None:
@@ -4481,10 +4748,12 @@ class OutreachApp:
         )
         if not chosen:
             return
+        prev_tpl = self.template_path
         self.template_path = Path(chosen).resolve()
+        self._apply_followup_pdf_default(prev_tpl, self.template_path)
         self._refresh_template_selector()
         self.load_template_into_editor(silent_missing=False)
-        self.refresh_send_summary()
+        self.refresh_all_indicators()
         self._set_status(f"Switched template to {self.template_path.name}", self.theme["success"])
 
     def create_new_template(self) -> None:
@@ -5076,16 +5345,69 @@ class OutreachApp:
             )
         return pending, skipped, followup_emails
 
-    def _count_followup_due(self) -> int:
+    def _due_followup_indices(self) -> list[int]:
         seen: set[str] = set()
-        due = 0
+        indices: list[int] = []
         for idx, row in enumerate(self.csv_rows):
             if not any(v.strip() for v in row.values()):
                 continue
             bucket, *_ = self._row_status_info(idx, seen)
             if bucket == "Follow-up":
-                due += 1
-        return due
+                indices.append(idx)
+        return indices
+
+    def _count_followup_due(self) -> int:
+        return len(self._due_followup_indices())
+
+    def _find_followup_template_path(self) -> Path | None:
+        preferred = (self.base_dir / TEMPLATES_DIR_NAME / "follow_up.txt").resolve()
+        if preferred.is_file():
+            return preferred
+        tpl_dir = self.base_dir / TEMPLATES_DIR_NAME
+        if tpl_dir.is_dir():
+            for p in sorted(tpl_dir.glob("*.txt")):
+                if core.is_followup_template_path(p):
+                    return p.resolve()
+        return None
+
+    def queue_due_followups(self) -> int:
+        """1-click: select all due follow-ups, load Follow Up template, and skip PDF attach."""
+        if self.is_busy:
+            return 0
+        due = self._due_followup_indices()
+        if not due:
+            self._show_toast("No follow-ups due", subtitle="No unanswered sent contacts have passed your follow-up window.", kind="warn")
+            return 0
+
+        fup_tpl = self._find_followup_template_path()
+        switched_tpl = False
+        if fup_tpl is not None and fup_tpl != self.template_path.resolve():
+            if not self._maybe_save_dirty_template(action_text="switching to Follow Up template"):
+                return 0
+            prev_tpl = self.template_path
+            self.template_path = fup_tpl
+            self._apply_followup_pdf_default(prev_tpl, fup_tpl)
+            self._refresh_template_selector()
+            self.load_template_into_editor(silent_missing=False)
+            switched_tpl = True
+        elif self.var_attach_resume.get():
+            self._attach_before_followup = True
+            self._auto_unchecked_followup_pdf = True
+            self.var_attach_resume.set(False)
+
+        self.selected_send_indices = set(due)
+        self.var_send_scope.set("selected")
+        self.var_allow_followup_resend.set(True)
+        self.refresh_all_indicators()
+        self.update_live_preview()
+        self.show_view("send")
+        extra = " · Follow Up template loaded" if switched_tpl else ""
+        self._show_toast(
+            f"✓ Queued {len(due)} due follow-up(s)",
+            subtitle=f"PDF attach auto-unchecked{extra}.",
+        )
+        self._set_status(f"Queued {len(due)} due follow-up(s) in Send view (PDF unchecked).", self.theme["success"])
+        return len(due)
 
     def refresh_all_indicators(self) -> None:
         t = self.theme
@@ -5134,8 +5456,10 @@ class OutreachApp:
             else:
                 self.pill_resume.configure(text="PDF missing", bg=t["warn_bg"], fg=t["warn"])
 
-        self.btn_pv_open_pdf.set_enabled(pdf_exists)
-        self.btn_send_open_pdf.set_enabled(pdf_exists)
+        active_pdf, _ = self._resolve_pdf_for_template(self.template_path, respect_global_attach=False)
+        active_pdf_exists = active_pdf is not None and active_pdf.is_file()
+        self.btn_pv_open_pdf.set_enabled(active_pdf_exists)
+        self.btn_send_open_pdf.set_enabled(active_pdf_exists)
         self.btn_set_open_pdf.set_enabled(pdf_exists)
 
         self.pill_pending.configure(
@@ -5146,8 +5470,22 @@ class OutreachApp:
 
         if followup_due > 0:
             self.pill_followup.configure(text=f"Follow-up: {followup_due}", bg=t["followup_bg"], fg=t["followup"])
+            if hasattr(self, "btn_queue_followups_rec"):
+                self.btn_queue_followups_rec.set_text(f"Queue Follow-ups ({followup_due}) →")
+                self.btn_queue_followups_rec.set_enabled(not self.is_busy)
+                if not self.btn_queue_followups_rec.winfo_manager():
+                    self.btn_queue_followups_rec.pack(side="right", padx=(0, self._s(6)), before=self.btn_send_selected)
+            if hasattr(self, "btn_queue_followups_send"):
+                self.btn_queue_followups_send.set_text(f"Queue Follow-ups ({followup_due})")
+                self.btn_queue_followups_send.set_enabled(not self.is_busy)
+                if not self.btn_queue_followups_send.winfo_manager():
+                    self.btn_queue_followups_send.pack(side="left", padx=(self._s(8), 0))
         else:
             self.pill_followup.configure(text="Follow-up: 0", bg=t["neutral_bg"], fg=t["text_muted"])
+            if hasattr(self, "btn_queue_followups_rec") and self.btn_queue_followups_rec.winfo_manager():
+                self.btn_queue_followups_rec.pack_forget()
+            if hasattr(self, "btn_queue_followups_send") and self.btn_queue_followups_send.winfo_manager():
+                self.btn_queue_followups_send.pack_forget()
 
         ratio = self.sent_today / daily_limit if daily_limit else 1.0
         if self.sent_today >= daily_limit:
@@ -5244,17 +5582,25 @@ class OutreachApp:
 
         self.pv_from_lbl.configure(text=f"{sender_name} <{sender_email}>")
         to_suffix = "  (example domain — skipped in live send)" if core.is_placeholder_email(email) else ""
+        typo_pv = core.check_email_typo(email)
+        if typo_pv and not to_suffix:
+            to_suffix = "  ⚠ possible typo"
         self.pv_to_lbl.configure(text=f"{name} <{email}>{to_suffix}", fg=t["warn"] if to_suffix else t["text"])
 
-        raw_res = self.var_resume_path.get().strip()
-        if not self.var_attach_resume.get():
-            self.pv_att_lbl.configure(text="Disabled (unchecked in Send view)", fg=t["text_muted"])
-        elif not raw_res:
+        tpl_pdf, pdf_mode = self._resolve_pdf_for_template(self.template_path, respect_global_attach=True)
+        self._preview_will_attach = False
+        if pdf_mode == "off":
+            fup_hint = " (auto-skipped for Follow Up)" if core.is_followup_template_path(self.template_path) else " (unchecked in Send view)"
+            self.pv_att_lbl.configure(text=f"Disabled{fup_hint}", fg=t["text_muted"])
+        elif pdf_mode == "none":
+            self.pv_att_lbl.configure(text="None (custom override for this template)", fg=t["text_muted"])
+        elif tpl_pdf is None:
             self.pv_att_lbl.configure(text="None configured (set in Settings)", fg=t["warn"])
         else:
-            rp = core.resolve_path(raw_res, self.base_dir)
-            data, msg = core.validate_resume(rp, required=False, max_bytes=spec.max_attachment_bytes)
-            self.pv_att_lbl.configure(text=msg, fg=t["success"] if data is not None else t["warn"])
+            data, msg = core.validate_resume(tpl_pdf, required=False, max_bytes=spec.max_attachment_bytes)
+            tag = " [custom]" if pdf_mode == "custom" else ""
+            self.pv_att_lbl.configure(text=f"{msg}{tag}", fg=t["success"] if data is not None else t["warn"])
+            self._preview_will_attach = data is not None
 
         rng = random.Random(f"{name}|{company}|{self.preview_variant_seed}")
         subj = ""
@@ -5293,7 +5639,8 @@ class OutreachApp:
             self.quality_lbl.configure(text="Fix template to see readability & UK/US check.", fg=t["text_muted"])
             self.btn_uk_swap.pack_forget()
             return
-        info = core.analyze_email_quality(subject, body)
+        will_attach = getattr(self, "_preview_will_attach", self.var_attach_resume.get())
+        info = core.analyze_email_quality(subject, body, will_attach_pdf=will_attach)
         wc, secs = info["word_count"], info["read_seconds"]
         warnings = info["warnings"]
         us_terms = info["us_terms"]
@@ -5316,7 +5663,7 @@ class OutreachApp:
         self.quality_lbl.configure(text=text, fg=color)
 
         raw_subj, raw_body = self._get_editor_template()
-        raw_info = core.analyze_email_quality(raw_subj, raw_body)
+        raw_info = core.analyze_email_quality(raw_subj, raw_body, allow_template_vars=True)
         if raw_info["has_resume"]:
             self._swap_to_cv = True
             self.btn_uk_swap.set_text("resume → CV")
@@ -5394,14 +5741,26 @@ class OutreachApp:
         self.metric_eta[1].configure(text=f"{mn:g}s – {mx:g}s per gap")
 
         spec = core.get_provider_spec(self.var_provider.get())
-        raw_res = self.var_resume_path.get().strip()
-        if not self.var_attach_resume.get():
-            self.send_resume_lbl.configure(text="Will send without PDF attachment.", fg=t["text_muted"])
-        elif not raw_res:
+        tpl_pdf, pdf_mode = self._resolve_pdf_for_template(self.template_path, respect_global_attach=True)
+        send_will_attach = False
+        if pdf_mode == "off":
+            if core.is_followup_template_path(self.template_path):
+                self.send_resume_lbl.configure(text="Auto-unchecked for Follow Up template (re-tick to attach).", fg=t["text_muted"])
+            else:
+                self.send_resume_lbl.configure(text="Will send without PDF attachment.", fg=t["text_muted"])
+        elif pdf_mode == "none":
+            self.send_resume_lbl.configure(text=f"None ({self.template_path.name} override — change in Templates).", fg=t["text_muted"])
+        elif tpl_pdf is None:
             self.send_resume_lbl.configure(text="No PDF path set in Settings.", fg=t["warn"])
         else:
-            data, msg = core.validate_resume(core.resolve_path(raw_res, self.base_dir), required=False, max_bytes=spec.max_attachment_bytes)
-            self.send_resume_lbl.configure(text=msg, fg=t["success"] if data is not None else t["warn"])
+            data, msg = core.validate_resume(tpl_pdf, required=False, max_bytes=spec.max_attachment_bytes)
+            tag = " [template override]" if pdf_mode == "custom" else ""
+            self.send_resume_lbl.configure(text=f"{msg}{tag}", fg=t["success"] if data is not None else t["warn"])
+            send_will_attach = data is not None
+
+        # Keep template preview attachment warning synced when toggling Attach PDF
+        if hasattr(self, "pv_att_lbl") and self.active_view == "send":
+            self._preview_will_attach = send_will_attach
 
         notes: list[str] = []
         creds_ok, _, missing_note = self._credentials_ready_summary()
@@ -5442,10 +5801,21 @@ class OutreachApp:
                 if founder_hits > 0 and "founder" not in self.template_path.stem.lower() and not is_followup_tpl and fdr_path is not None:
                     tips.append(f"{founder_hits} Founder/CTO/Eng leader(s) — enable 'Auto-match by title'")
 
+            raw_s, raw_b = self._get_editor_template()
+            typo_count = sum(1 for rec in batch_slice if core.check_email_typo(rec.email))
+            if typo_count:
+                tips.append(f"⚠ {typo_count} possible email typo(s)")
+            ph_hits = core.find_unfilled_placeholders(raw_s, raw_b, allow_template_vars=True)
+            if ph_hits:
+                tips.append(f"⚠ placeholder {ph_hits[0]}")
+            if not send_will_attach and core.mentions_attachment(raw_s, raw_b):
+                tips.append("⚠ mentions attachment while PDF is off")
+
+            has_safety_tip = any(x.startswith("⚠") for x in tips)
             suffix = f"  ·  {' · '.join(tips)}" if tips else ""
             self.send_readiness_lbl.configure(
                 text=f"Ready to send {to_send_count} email(s) · {routing}{suffix}",
-                fg=t["success"],
+                fg=t["warn"] if has_safety_tip else t["success"],
             )
 
     # =========================================================================
@@ -5981,6 +6351,64 @@ class OutreachApp:
         self.worker_thread = threading.Thread(target=worker, daemon=True)
         self.worker_thread.start()
 
+    def _resolve_batch_template_paths(self) -> tuple[Path, Path | None]:
+        """Return (recruiter_template_path, founder_template_path_or_none) mirroring _resolve_batch_templates."""
+        active_res = self.template_path.resolve()
+        fdr_path = self._find_founder_template_path()
+        if not self.var_auto_template.get() or fdr_path is None or core.is_followup_template_path(active_res):
+            return active_res, None
+        if active_res == fdr_path:
+            default_path = (self.base_dir / core.DEFAULT_TEMPLATE).resolve()
+            if default_path.is_file():
+                return default_path, fdr_path
+            return active_res, None
+        return active_res, fdr_path
+
+    def _load_validated_pdf_for_template(
+        self,
+        tpl_path: Path,
+        max_bytes: int,
+        cache: dict[Path | None, tuple[bytes | None, str | None, str]],
+    ) -> tuple[bytes | None, str | None, str]:
+        """Return (resume_bytes, filename, display_status) for a template path, validating once."""
+        resolved, mode = self._resolve_pdf_for_template(tpl_path, respect_global_attach=True)
+        if mode == "off":
+            return None, None, "None (unchecked)"
+        if mode == "none":
+            return None, None, f"None ({tpl_path.name} override)"
+        if resolved is None:
+            return None, None, "None (not configured)"
+        if resolved not in cache:
+            data, status = core.validate_resume(resolved, required=True, max_bytes=max_bytes)
+            cache[resolved] = (data, resolved.name, status)
+        return cache[resolved]
+
+    def _collect_safety_warnings(
+        self,
+        items: list[tuple[core.RecruiterRow, str, str]],
+        item_has_pdf: list[bool],
+    ) -> list[str]:
+        warnings: list[str] = []
+        placeholder_seen: set[str] = set()
+        forgot_attach_count = 0
+        for idx, (rec, subj, body) in enumerate(items):
+            tw = core.check_email_typo(rec.email)
+            if tw:
+                warnings.append(f"{rec.name}: {tw}")
+            for ph in core.find_unfilled_placeholders(subj, body):
+                key = ph.lower()
+                if key not in placeholder_seen:
+                    placeholder_seen.add(key)
+                    warnings.append(f"Possible unfilled placeholder {ph!r} (e.g. in email to {rec.name})")
+            has_pdf = item_has_pdf[idx] if idx < len(item_has_pdf) else False
+            if not has_pdf and core.mentions_attachment(subj, body):
+                forgot_attach_count += 1
+        if forgot_attach_count:
+            warnings.append(
+                f"{forgot_attach_count} email(s) mention an attachment / attached CV, but no PDF will be attached."
+            )
+        return warnings
+
     def start_test_send(self) -> None:
         if self.is_busy:
             return
@@ -5993,18 +6421,18 @@ class OutreachApp:
             test_to = (self.var_test_to.get().strip() or sender_addr).strip()
             if not core.is_valid_email(test_to):
                 raise ValueError(f"Enter a valid 'Test to' email address (got {test_to!r}).")
-            resume_bytes, resume_status = core.validate_resume(
-                cfg.resume_path,
-                required=(cfg.resume_path is not None and self.var_attach_resume.get()),
-                max_bytes=cfg.max_attachment_bytes,
-            )
             subject_tpl, body_tpl = self._get_editor_template()
             rec_pair, rec_label, fdr_pair, fdr_label = self._resolve_batch_templates(subject_tpl, body_tpl)
+            rec_tpl_path, fdr_tpl_path = self._resolve_batch_template_paths()
             name, _email, company, role, title = self._selected_preview_recruiter()
-            if fdr_pair is not None and fdr_label is not None and is_founder_or_eng_title(title):
-                used_subj_tpl, used_body_tpl, used_tpl_label = fdr_pair[0], fdr_pair[1], f"{fdr_label} (auto)"
+            if fdr_pair is not None and fdr_label is not None and fdr_tpl_path is not None and is_founder_or_eng_title(title):
+                used_subj_tpl, used_body_tpl, used_tpl_label, used_tpl_path = fdr_pair[0], fdr_pair[1], f"{fdr_label} (auto)", fdr_tpl_path
             else:
-                used_subj_tpl, used_body_tpl, used_tpl_label = rec_pair[0], rec_pair[1], rec_label
+                used_subj_tpl, used_body_tpl, used_tpl_label, used_tpl_path = rec_pair[0], rec_pair[1], rec_label, rec_tpl_path
+            pdf_cache: dict[Path | None, tuple[bytes | None, str | None, str]] = {}
+            resume_bytes, resume_filename, resume_status = self._load_validated_pdf_for_template(
+                used_tpl_path, cfg.max_attachment_bytes, pdf_cache
+            )
             greeting = core.get_greeting(override=self._selected_greeting_override())
             subj, body = core.render_email(
                 used_subj_tpl,
@@ -6021,6 +6449,24 @@ class OutreachApp:
             messagebox.showerror("Cannot Send Test Email", str(exc), parent=self.root)
             return
 
+        test_warns: list[str] = []
+        tw = core.check_email_typo(test_to)
+        if tw:
+            test_warns.append(tw)
+        ph = core.find_unfilled_placeholders(subj, body)
+        if ph:
+            test_warns.append(f"Possible unfilled placeholder(s): {', '.join(ph[:4])}")
+        if resume_bytes is None and core.mentions_attachment(subj, body):
+            test_warns.append("Email mentions an attachment, but no PDF is attached.")
+        if test_warns:
+            bullet_txt = "\n".join(f"• {w}" for w in test_warns)
+            if not messagebox.askyesno(
+                "Pre-Send Safety Check",
+                f"Heads-up before sending your test email:\n\n{bullet_txt}\n\nSend anyway?",
+                parent=self.root,
+            ):
+                return
+
         spec = cfg.provider_spec
         test_subject = f"[TEST] {subj}"
         msg = core.build_message(
@@ -6030,7 +6476,7 @@ class OutreachApp:
             subject=test_subject,
             body=body,
             resume_bytes=resume_bytes,
-            resume_filename=cfg.resume_path.name if cfg.resume_path else None,
+            resume_filename=resume_filename,
         )
 
         self._set_busy(True, sending_batch=False)
@@ -6062,11 +6508,6 @@ class OutreachApp:
         try:
             cfg = self._current_config(use_send_delays=True)
             core.require_credentials(cfg)
-            resume_bytes, resume_status = core.validate_resume(
-                cfg.resume_path,
-                required=(cfg.resume_path is not None and self.var_attach_resume.get()),
-                max_bytes=cfg.max_attachment_bytes,
-            )
             subject_tpl, body_tpl = self._get_editor_template()
             if not subject_tpl or not body_tpl.strip():
                 raise ValueError("Template Subject and Body cannot be empty.")
@@ -6112,20 +6553,21 @@ class OutreachApp:
         sig_text = cfg.signature
         try:
             rec_pair, rec_label, fdr_pair, fdr_label = self._resolve_batch_templates(subject_tpl, body_tpl)
+            rec_tpl_path, fdr_tpl_path = self._resolve_batch_template_paths()
         except (ValueError, FileNotFoundError) as exc:
             messagebox.showerror("Template Error", str(exc), parent=self.root)
             return
 
-        auto_active = fdr_pair is not None and fdr_label is not None
+        auto_active = fdr_pair is not None and fdr_label is not None and fdr_tpl_path is not None
 
-        def pick_tpl(rec: core.RecruiterRow) -> tuple[str, str, str]:
+        def pick_tpl(rec: core.RecruiterRow) -> tuple[str, str, str, Path]:
             if auto_active and is_founder_or_eng_title(rec.title):
-                assert fdr_pair is not None and fdr_label is not None
-                return fdr_pair[0], fdr_pair[1], fdr_label
-            return rec_pair[0], rec_pair[1], rec_label
+                assert fdr_pair is not None and fdr_label is not None and fdr_tpl_path is not None
+                return fdr_pair[0], fdr_pair[1], fdr_label, fdr_tpl_path
+            return rec_pair[0], rec_pair[1], rec_label, rec_tpl_path
 
         def render_one(rec: core.RecruiterRow) -> tuple[str, str]:
-            st, bt, _ = pick_tpl(rec)
+            st, bt, _, _ = pick_tpl(rec)
             return core.render_email(
                 st,
                 bt,
@@ -6138,8 +6580,25 @@ class OutreachApp:
                 signature=sig_text,
             )
 
-        item_templates = [pick_tpl(rec)[2] for rec in to_send]
+        pdf_cache: dict[Path | None, tuple[bytes | None, str | None, str]] = {}
+        item_templates: list[str] = []
+        item_pdfs: list[tuple[bytes | None, str | None, str]] = []
+        try:
+            for rec in to_send:
+                _, _, t_lbl, t_path = pick_tpl(rec)
+                item_templates.append(t_lbl)
+                item_pdfs.append(self._load_validated_pdf_for_template(t_path, cfg.max_attachment_bytes, pdf_cache))
+        except (ValueError, FileNotFoundError) as exc:
+            messagebox.showerror("Cannot Start Send", str(exc), parent=self.root)
+            return
+
+        unique_att_labels = list(dict.fromkeys(st for _, _, st in item_pdfs))
+        resume_status = unique_att_labels[0] if len(unique_att_labels) == 1 else f"Mixed ({len(unique_att_labels)} PDF settings — see preview)"
+        item_att_labels = [st for _, _, st in item_pdfs]
+        item_has_pdf = [b is not None for b, _, _ in item_pdfs]
+
         rendered_items = [(rec, *render_one(rec)) for rec in to_send]
+        safety_warnings = self._collect_safety_warnings(rendered_items, item_has_pdf)
         has_variations = (
             "[[" in rec_pair[0]
             or "[[" in rec_pair[1]
@@ -6170,13 +6629,15 @@ class OutreachApp:
             reroll_fn=render_one if has_variations else None,
             followup_emails=fup_emails,
             item_templates=item_templates if auto_active else None,
+            item_attachments=item_att_labels if len(unique_att_labels) > 1 or any(not x for x in item_has_pdf) else None,
+            safety_warnings=safety_warnings or None,
         )
         self.root.wait_window(dlg)
         if not dlg.confirmed:
             return
 
         locked_items = list(getattr(dlg, "rendered_items", rendered_items))
-        resume_filename = cfg.resume_path.name if cfg.resume_path else None
+        locked_pdfs = list(item_pdfs)
         rows_snapshot = [dict(r) for r in self.csv_rows]
         fieldnames_snapshot = list(self.csv_fieldnames)
         col_map_snapshot = dict(self.csv_col_map)
@@ -6224,14 +6685,15 @@ class OutreachApp:
                         date_str = now.strftime("%Y-%m-%d")
 
                         try:
+                            item_bytes, item_fname, _ = locked_pdfs[i - 1]
                             msg = core.build_message(
                                 gmail_address=sender_addr,
                                 sender_name=cfg.sender_name,
                                 recipient_email=rec.email,
                                 subject=subj,
                                 body=body,
-                                resume_bytes=resume_bytes,
-                                resume_filename=resume_filename,
+                                resume_bytes=item_bytes,
+                                resume_filename=item_fname,
                             )
                             sender.send(msg)
                         except core.AUTH_ERRORS as exc:

@@ -125,6 +125,73 @@ US_SPELLING_HINTS = {
     "inquire": "enquire",
     "inquiring": "enquiring",
 }
+COMMON_EMAIL_DOMAIN_TYPOS = {
+    "gmial.com": "gmail.com",
+    "gamil.com": "gmail.com",
+    "gmal.com": "gmail.com",
+    "gmai.com": "gmail.com",
+    "gnail.com": "gmail.com",
+    "gmaill.com": "gmail.com",
+    "gmail.co": "gmail.com",
+    "gmail.con": "gmail.com",
+    "gmail.cm": "gmail.com",
+    "gmail.om": "gmail.com",
+    "gmail.cmo": "gmail.com",
+    "gmail.ocm": "gmail.com",
+    "gmail.comm": "gmail.com",
+    "googlemial.com": "googlemail.com",
+    "hotmial.com": "hotmail.com",
+    "hotmal.com": "hotmail.com",
+    "hotmai.com": "hotmail.com",
+    "hotamil.com": "hotmail.com",
+    "hotmail.con": "hotmail.com",
+    "hotmail.co": "hotmail.com",
+    "outlok.com": "outlook.com",
+    "outllok.com": "outlook.com",
+    "outloook.com": "outlook.com",
+    "outlook.con": "outlook.com",
+    "outlook.cm": "outlook.com",
+    "live.con": "live.com",
+    "yaho.com": "yahoo.com",
+    "yahooo.com": "yahoo.com",
+    "yahho.com": "yahoo.com",
+    "yhoo.com": "yahoo.com",
+    "yahoo.con": "yahoo.com",
+    "icloud.con": "icloud.com",
+    "icoud.com": "icloud.com",
+    "protonmial.com": "protonmail.com",
+    "protonmal.com": "protonmail.com",
+    "proton.con": "proton.me",
+    "protonmail.con": "protonmail.com",
+    "protonmail.co": "protonmail.com",
+}
+COMMON_TLD_TYPOS: tuple[tuple[str, str], ...] = (
+    (".co.ukk", ".co.uk"),
+    (".co.ku", ".co.uk"),
+    (".co.u", ".co.uk"),
+    (".comm", ".com"),
+    (".con", ".com"),
+    (".cmo", ".com"),
+    (".ocm", ".com"),
+    (".ogr", ".org"),
+    (".nte", ".net"),
+    (".ioo", ".io"),
+)
+_SINGLE_BRACKET_PLACEHOLDER_RE = re.compile(r"(?<!\[)\[([^\[\]\r\n]{1,40})\](?!\])")
+_ANGLE_PLACEHOLDER_RE = re.compile(r"<([a-zA-Z][a-zA-Z0-9 _/-]{1,30})>")
+_DRAFT_MARKER_RE = re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b")
+_CURLY_LEFTOVER_RE = re.compile(r"\{[a-zA-Z_][a-zA-Z0-9_ ]{0,30}\}")
+_ATTACHMENT_MENTION_RE = re.compile(
+    r"\b(?:"
+    r"attach(?:ed|ing|ment|ments)?|"
+    r"enclos(?:ed|ing)|"
+    r"see\s+(?:the\s+)?(?:attached|my\s+(?:cv|r[eé]sum[eé]))|"
+    r"find\s+(?:my\s+)?(?:cv|r[eé]sum[eé])\s+(?:attached|below|here)|"
+    r"i(?:'ve|\s+have)\s+included\s+my\s+(?:cv|r[eé]sum[eé])"
+    r")\b",
+    re.IGNORECASE,
+)
+DEFAULT_TEMPLATE_PDF_MAP = "template_pdfs.json"
 _CEO_SUPPORT_REGEX = re.compile(
     r"\b(?:office\s+of|assistant\s+to|chief\s+of\s+staff\s+to)\s+(?:the\s+)?ceo\b",
     re.IGNORECASE,
@@ -325,6 +392,88 @@ def is_valid_email(address: str) -> bool:
     return bool(EMAIL_REGEX.match(address.strip()))
 
 
+def is_followup_template_path(path: Path) -> bool:
+    """Return True if a template filename represents a follow-up email."""
+    return "follow" in path.stem.lower()
+
+
+def check_email_typo(address: str) -> str | None:
+    """Return a human-friendly warning if an email has a likely bounce typo, else None."""
+    raw = (address or "").strip()
+    if not raw:
+        return None
+    if any(ch.isspace() for ch in raw):
+        return f"Contains unexpected spaces: {raw!r}"
+    if raw.count("@") != 1:
+        return None
+    local, domain = raw.split("@", 1)
+    domain_l = domain.lower()
+    if ".." in local or ".." in domain_l:
+        return f"Contains consecutive dots ('..') in '{raw}'"
+    if local.startswith(".") or local.endswith("."):
+        return f"Starts or ends with a dot before '@' in '{raw}'"
+    if domain_l.startswith(".") or domain_l.endswith("."):
+        suggested = f"{local}@{domain_l.strip('.')}"
+        return f"Leading/trailing dot in domain '{raw}' — did you mean '{suggested}'?"
+    if domain_l in COMMON_EMAIL_DOMAIN_TYPOS:
+        fixed = f"{local}@{COMMON_EMAIL_DOMAIN_TYPOS[domain_l]}"
+        return f"Possible domain typo in '{raw}' — did you mean '{fixed}'?"
+    for bad_tld, good_tld in COMMON_TLD_TYPOS:
+        if domain_l.endswith(bad_tld) and len(domain_l) > len(bad_tld) + 1:
+            fixed_dom = domain_l[: -len(bad_tld)] + good_tld
+            return f"Possible TLD typo in '{raw}' — did you mean '{local}@{fixed_dom}'?"
+    return None
+
+
+def find_unfilled_placeholders(subject: str, body: str, *, allow_template_vars: bool = False) -> list[str]:
+    """Detect forgotten draft markers like [Company], <role>, TODO, TBD, XXX, or stray {vars}.
+
+    Ignores OutReach's own [[option A|option B]] phrasing variations, leading '[TEST] ',
+    URLs, and numeric footnotes like [1].
+    """
+    clean_subj = re.sub(r"^\s*\[TEST\]\s*", "", subject or "")
+    combined = f"{clean_subj}\n{body or ''}"
+    # Strip valid [[a|b]] variation blocks and URLs before scanning
+    stripped = VARIATION_REGEX.sub(" ", combined)
+    stripped = URL_REGEX.sub(" ", stripped)
+
+    hits: list[str] = []
+    seen: set[str] = set()
+
+    def _add(tok: str) -> None:
+        key = tok.lower()
+        if key not in seen:
+            seen.add(key)
+            hits.append(tok)
+
+    for m in _SINGLE_BRACKET_PLACEHOLDER_RE.finditer(stripped):
+        inner = m.group(1).strip()
+        if not inner or inner.isdigit() or inner.upper() in {"TEST", "OK", "WARN"}:
+            continue
+        _add(m.group(0))
+
+    for m in _ANGLE_PLACEHOLDER_RE.finditer(stripped):
+        inner = m.group(1).strip()
+        if "@" in inner or inner.lower() in {"br", "p", "a", "b", "i", "div", "span"}:
+            continue
+        _add(m.group(0))
+
+    for m in _DRAFT_MARKER_RE.finditer(stripped):
+        _add(m.group(0))
+
+    if not allow_template_vars:
+        for m in _CURLY_LEFTOVER_RE.finditer(stripped):
+            _add(m.group(0))
+
+    return hits
+
+
+def mentions_attachment(subject: str, body: str) -> bool:
+    """Return True if the email wording tells the reader a CV/file is attached."""
+    combined = f"{subject or ''}\n{body or ''}"
+    return bool(_ATTACHMENT_MENTION_RE.search(combined))
+
+
 def is_placeholder_email(address: str) -> bool:
     lowered = address.strip().lower()
     return any(lowered.endswith(domain) for domain in PLACEHOLDER_DOMAINS)
@@ -369,13 +518,27 @@ def format_signature(
     return "\n".join(lines)
 
 
-def analyze_email_quality(subject: str, body: str) -> dict:
-    """Return readability, spam-signal, and UK/US wording diagnostics."""
+def analyze_email_quality(
+    subject: str,
+    body: str,
+    *,
+    will_attach_pdf: bool | None = None,
+    allow_template_vars: bool = False,
+) -> dict:
+    """Return readability, spam-signal, safety-check, and UK/US wording diagnostics."""
     words = re.findall(r"\b[\w'-]+\b", body)
     word_count = len(words)
     read_seconds = max(5, int(round(word_count / 3.3))) if word_count else 0
 
     warnings: list[str] = []
+    placeholders = find_unfilled_placeholders(subject, body, allow_template_vars=allow_template_vars)
+    if placeholders:
+        warnings.append(f"Unfilled placeholder: {', '.join(placeholders[:3])}")
+
+    missing_attachment = bool(will_attach_pdf is False and mentions_attachment(subject, body))
+    if missing_attachment:
+        warnings.append("Mentions attachment, but PDF attach is off")
+
     if word_count > 160:
         warnings.append("Long email (>160 words — shorter outreach usually gets more replies)")
     elif 0 < word_count < 20:
@@ -419,6 +582,8 @@ def analyze_email_quality(subject: str, body: str) -> dict:
         "word_count": word_count,
         "read_seconds": read_seconds,
         "warnings": warnings,
+        "placeholders": placeholders,
+        "missing_attachment": missing_attachment,
         "us_terms": us_terms,
         "has_resume": has_resume,
         "has_cv": has_cv,
@@ -1494,6 +1659,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Company: {rec.company} | Role: {rec.role}{tpl_note}")
                 print(f"Subject: {subj}")
                 print(f"Attach:  {resume_status}")
+                typo_warn = check_email_typo(rec.email)
+                if typo_warn:
+                    print(f"[WARN]   {typo_warn}")
+                ph_hits = find_unfilled_placeholders(subj, body)
+                if ph_hits:
+                    print(f"[WARN]   Possible unfilled placeholder(s): {', '.join(ph_hits[:4])}")
+                if resume_bytes is None and mentions_attachment(subj, body):
+                    print("[WARN]   Email mentions an attachment, but no PDF will be attached.")
                 print("-" * 68)
                 print(body.rstrip())
 
@@ -1561,6 +1734,14 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"  Template:   {tpl_used}")
             print(f"  Subject:    {test_subject}")
             print(f"  Attachment: {resume_status}")
+            typo_t = check_email_typo(test_to)
+            if typo_t:
+                print(f"  [WARN]      {typo_t}")
+            ph_t = find_unfilled_placeholders(subj, body)
+            if ph_t:
+                print(f"  [WARN]      Possible unfilled placeholder(s): {', '.join(ph_t[:4])}")
+            if resume_bytes is None and mentions_attachment(subj, body):
+                print("  [WARN]      Email mentions an attachment, but no PDF will be attached.")
 
             with create_sender(config) as sender:
                 sender.send(msg)
@@ -1599,8 +1780,20 @@ def main(argv: list[str] | None = None) -> int:
         if deferred_count > 0:
             print(f"Deferred:      {deferred_count} remaining pending row(s) left for later.")
         print("\nRecipients:")
+        typo_warns: list[str] = []
         for i, rec in enumerate(to_send, start=1):
-            print(f"  {i:>2}. {rec.name} <{rec.email}> — {rec.company} ({rec.role})")
+            tw = check_email_typo(rec.email)
+            tag = "  [WARN: possible typo]" if tw else ""
+            if tw:
+                typo_warns.append(tw)
+            print(f"  {i:>2}. {rec.name} <{rec.email}> — {rec.company} ({rec.role}){tag}")
+        for tw in typo_warns[:5]:
+            print(f"[WARN] {tw}")
+        ph_live = find_unfilled_placeholders(subject_template, body_template, allow_template_vars=True)
+        if ph_live:
+            print(f"[WARN] Template contains possible unfilled placeholder(s): {', '.join(ph_live[:4])}")
+        if resume_bytes is None and mentions_attachment(subject_template, body_template):
+            print("[WARN] Template mentions an attachment, but no PDF will be attached.")
 
         if not args.yes:
             confirm = input(f"\nType 'yes' to send {len(to_send)} email(s): ").strip().lower()

@@ -1,12 +1,18 @@
 # Secrets & local tracking
 .env
 .outlook_token.json
+template_pdfs.json
 recruiters.csv
 sent_log.csv
 *.tmp
 
 # Personal resume PDFs
 *.pdf
+
+# Standalone build outputs
+build/
+dist/
+*.exe
 
 # Python cache
 __pycache__/
