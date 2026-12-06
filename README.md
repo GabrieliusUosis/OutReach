@@ -1,10 +1,17 @@
-# Gmail Recruiter Outreach
+# OutReach
 
-A zero-dependency local desktop app and Python CLI script that sends personalized plain-text emails with your PDF resume attached via Gmail SMTP.
+A zero-dependency, 100% local desktop app and Python CLI script for sending personalized job and internship emails with your PDF CV/resume attached via your own Gmail account.
 
 ## Quick Start (Desktop App — No Terminal Needed)
 
-Double-click **`launch_app.bat`** (or run `python app.py` in PowerShell) to open the local desktop window. It runs 100% locally using Python's built-in Tkinter UI and shares the exact same `.env`, `recruiters.csv`, `email_template.txt`, and `sent_log.csv` files as the CLI.
+Double-click **`launch_app.bat`** (or run `python app.py` in PowerShell) to launch **OutReach**. On first launch, a friendly 5-step **Welcome & Setup Wizard** walks you through:
+1. **Plain-English overview & privacy** (everything runs locally on your PC — no cloud server, no accounts, no tracking).
+2. **Terms & Conditions** responsible-use check.
+3. **Your Field** (STEM & Tech, Finance, Business, Creative, Healthcare, Law/Other) with tailored tips on finding real hiring emails.
+4. **Quick Profile Setup** (name, Gmail, optional 16-char App Password, PDF resume, target role, and LinkedIn/GitHub/Portfolio signature links — auto-saved to your local `.env`).
+5. **Quick 4-Step Tour** (re-openable anytime via **Welcome Guide** in the bottom-left sidebar).
+
+If `recruiters.csv` doesn't exist yet (e.g. on a fresh clone), OutReach copies `recruiters.example.csv` automatically so you can preview right away. Both the desktop app and `send_emails.py` share the exact same `.env`, `recruiters.csv`, `email_template.txt`, `templates/`, and `sent_log.csv`.
 
 Inside the app:
 - **Header bar**: clickable status pills (`Gmail` → Settings, `PDF` → Open PDF / Settings, `Ready` & `Follow-up` → filtered table, `Today` → Sent History) with hover tooltips, plus a **☀ Light / ☾ Dark** mode toggle (saved to `.env`).

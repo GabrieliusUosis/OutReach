@@ -15,6 +15,7 @@ import os
 import queue
 import random
 import re
+import shutil
 import smtplib
 import subprocess
 import sys
@@ -31,6 +32,7 @@ except ImportError:
     winsound = None  # type: ignore[assignment]
 
 import send_emails as core
+from welcome_wizard import APP_NAME, WelcomeOverlay
 
 # Enable crisp high-DPI rendering on Windows before creating Tk root.
 if sys.platform == "win32":
@@ -476,7 +478,7 @@ def format_env_value(value: str) -> str:
 
 def write_env_file(env_path: Path, data: dict[str, str]) -> None:
     lines = [
-        "# Saved by Recruiter Outreach desktop app",
+        f"# Saved by {APP_NAME} desktop app",
         "# Never share or commit this file to GitHub.",
         "",
         f"GMAIL_ADDRESS={format_env_value(data.get('GMAIL_ADDRESS', ''))}",
@@ -492,6 +494,8 @@ def write_env_file(env_path: Path, data: dict[str, str]) -> None:
         f"SIGNATURE_LINKEDIN={format_env_value(data.get('SIGNATURE_LINKEDIN', ''))}",
         f"SIGNATURE_PORTFOLIO={format_env_value(data.get('SIGNATURE_PORTFOLIO', ''))}",
         f"UI_THEME={format_env_value(data.get('UI_THEME', 'light'))}",
+        f"USER_FIELD={format_env_value(data.get('USER_FIELD', 'stem'))}",
+        f"ONBOARDING_COMPLETED={format_env_value(data.get('ONBOARDING_COMPLETED', 'false'))}",
         "",
     ]
     env_path.write_text("\n".join(lines), encoding="utf-8")
@@ -1533,7 +1537,7 @@ class SentHistoryDialog(tk.Toplevel):
 
 
 class OutreachApp:
-    def __init__(self, root: tk.Tk, base_dir: Path | None = None) -> None:
+    def __init__(self, root: tk.Tk, base_dir: Path | None = None, *, skip_welcome: bool = False) -> None:
         self.root = root
         self.base_dir = (base_dir or Path(__file__).resolve().parent).resolve()
 
@@ -1541,12 +1545,23 @@ class OutreachApp:
         self.csv_path = self.base_dir / core.DEFAULT_CSV
         self.template_path = (self.base_dir / core.DEFAULT_TEMPLATE).resolve()
         self.log_path = self.base_dir / core.DEFAULT_LOG
+        self.welcome_overlay: WelcomeOverlay | None = None
+
+        # On a fresh GitHub clone, seed recruiters.csv from recruiters.example.csv if missing
+        example_csv = self.base_dir / "recruiters.example.csv"
+        if not self.csv_path.exists() and example_csv.is_file():
+            try:
+                shutil.copy2(example_csv, self.csv_path)
+            except OSError:
+                pass
 
         # Read theme preference early before building widgets
         initial_env = read_env_dict(self.env_path)
         pref_theme = initial_env.get("UI_THEME", "light").strip().lower()
         self.theme_name = "dark" if pref_theme == "dark" else "light"
         self.theme = THEMES[self.theme_name]
+        self.user_field = initial_env.get("USER_FIELD", "stem").strip().lower() or "stem"
+        self.onboarding_completed = initial_env.get("ONBOARDING_COMPLETED", "").strip().lower() == "true"
 
         # Compute DPI scale relative to standard 96 DPI (tk scaling = 4/3)
         try:
@@ -1556,7 +1571,7 @@ class OutreachApp:
         self.dpi_scale = max(1.0, tk_scaling / (96.0 / 72.0))
 
         self.ui_font, self.mono_font = pick_font_family(self.root)
-        self.root.title("Recruiter Outreach")
+        self.root.title(APP_NAME)
 
         sw = self.root.winfo_screenwidth()
         sh = self.root.winfo_screenheight()
@@ -1703,6 +1718,9 @@ class OutreachApp:
         self._poll_after_id = self.root.after(100, self._poll_queue)
         self._greeting_after_id = self.root.after(60_000, self._periodic_greeting_refresh)
 
+        if not skip_welcome and not self.onboarding_completed:
+            self.open_welcome_wizard(allow_dismiss=False)
+
     def _tip(self, widget: tk.Misc, text: str) -> ToolTip:
         target = widget.button if isinstance(widget, FlatButton) else widget
         tip = ToolTip(target, text, self.theme, self.ui_font)
@@ -1727,10 +1745,112 @@ class OutreachApp:
         self.root.bind_all("<Escape>", self._shortcut_escape)
 
     def _is_modal_open(self) -> bool:
+        if self.welcome_overlay is not None:
+            return True
         try:
             return self.root.grab_current() is not None
         except tk.TclError:
             return False
+
+    def open_welcome_wizard(
+        self,
+        *,
+        allow_dismiss: bool = True,
+        initial_step: int = 0,
+        terms_accepted: bool | None = None,
+        profile_saved: bool = False,
+        override_data: dict[str, str] | None = None,
+    ) -> None:
+        if self.is_busy:
+            return
+        self.close_welcome_wizard()
+        init_data = dict(self.env_data)
+        init_data.setdefault("GMAIL_ADDRESS", self.var_gmail.get().strip())
+        init_data.setdefault("GMAIL_APP_PASSWORD", self.var_app_password.get().strip())
+        init_data.setdefault("SENDER_NAME", self.var_sender_name.get().strip())
+        init_data.setdefault("RESUME_PATH", self.var_resume_path.get().strip())
+        init_data.setdefault("DEFAULT_ROLE", self.var_default_role.get().strip() or core.DEFAULT_ROLE_FALLBACK)
+        init_data.setdefault("SIGNATURE_LINKEDIN", self.var_sig_linkedin.get().strip())
+        init_data.setdefault("SIGNATURE_GITHUB", self.var_sig_github.get().strip())
+        init_data.setdefault("SIGNATURE_PORTFOLIO", self.var_sig_portfolio.get().strip())
+        init_data["USER_FIELD"] = self.user_field
+        if override_data:
+            init_data.update(override_data)
+
+        self.welcome_overlay = WelcomeOverlay(
+            self.root,
+            theme=self.theme,
+            ui_font=self.ui_font,
+            mono_font=self.mono_font,
+            scale=self.dpi_scale,
+            button_cls=FlatButton,
+            card_cls=Card,
+            normalize_url_fn=normalize_http_url,
+            initial_data=init_data,
+            base_dir=self.base_dir,
+            allow_dismiss=allow_dismiss,
+            initial_step=initial_step,
+            terms_accepted=self.onboarding_completed if terms_accepted is None else terms_accepted,
+            profile_saved=profile_saved,
+            on_complete=self._finish_welcome_wizard,
+            on_dismiss=self.close_welcome_wizard if allow_dismiss else None,
+            on_toggle_theme=self.toggle_theme,
+        )
+        self.welcome_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
+        self.welcome_overlay.lift()
+
+    def close_welcome_wizard(self) -> None:
+        if self.welcome_overlay is not None:
+            try:
+                self.welcome_overlay.destroy()
+            except tk.TclError:
+                pass
+            self.welcome_overlay = None
+
+    def _finish_welcome_wizard(self, wiz_data: dict[str, str], *, apply_profile: bool = True) -> None:
+        existing = read_env_dict(self.env_path)
+        merged = dict(existing)
+        merged.setdefault("DAILY_LIMIT", self.var_daily_limit.get().strip() or str(core.DEFAULT_DAILY_LIMIT))
+        merged.setdefault("MIN_DELAY_SECONDS", self.var_min_delay.get().strip() or str(int(core.DEFAULT_MIN_DELAY)))
+        merged.setdefault("MAX_DELAY_SECONDS", self.var_max_delay.get().strip() or str(int(core.DEFAULT_MAX_DELAY)))
+        merged.setdefault("FOLLOWUP_DAYS", self.var_followup_days.get().strip() or str(core.DEFAULT_FOLLOWUP_DAYS))
+        merged["UI_THEME"] = self.theme_name
+        merged["USER_FIELD"] = wiz_data.get("USER_FIELD", "stem")
+        merged["ONBOARDING_COMPLETED"] = "true"
+
+        if apply_profile:
+            for key in (
+                "SENDER_NAME",
+                "GMAIL_ADDRESS",
+                "GMAIL_APP_PASSWORD",
+                "RESUME_PATH",
+                "DEFAULT_ROLE",
+                "SIGNATURE_LINKEDIN",
+                "SIGNATURE_GITHUB",
+                "SIGNATURE_PORTFOLIO",
+            ):
+                val = wiz_data.get(key, "")
+                # Preserve existing App Password if wizard field was left empty
+                if key == "GMAIL_APP_PASSWORD" and not val and existing.get(key):
+                    continue
+                merged[key] = val
+
+        try:
+            write_env_file(self.env_path, merged)
+            for k, v in merged.items():
+                os.environ[k] = v
+        except OSError as exc:
+            messagebox.showwarning("Could Not Save .env", f"Setup finished, but saving .env failed:\n{exc}", parent=self.root)
+
+        self.onboarding_completed = True
+        self.user_field = merged["USER_FIELD"]
+        self.load_settings()
+        self.close_welcome_wizard()
+        self.refresh_all_indicators()
+        self.update_live_preview()
+        self.show_view("recruiters")
+        msg = f"Welcome to {APP_NAME}! Profile saved to Settings." if apply_profile else f"Welcome to {APP_NAME}! Configure Settings anytime."
+        self._set_status(msg, self.theme["success"])
 
     def _shortcut_view(self, key: str) -> str | None:
         if self._is_modal_open():
@@ -1842,6 +1962,8 @@ class OutreachApp:
         saved_view = self.active_view
         saved_tree_sel = list(self.rec_tree.selection())
         saved_login_msg = self.login_status_lbl.cget("text")
+        saved_wizard = self.welcome_overlay.snapshot_state() if self.welcome_overlay is not None else None
+        self.welcome_overlay = None
 
         self.theme_name = target
         self.theme = THEMES[target]
@@ -1907,6 +2029,14 @@ class OutreachApp:
                     self.rec_tree.selection_add(iid)
             self._update_selection_bar()
             self.show_view(saved_view)
+            if saved_wizard is not None:
+                self.open_welcome_wizard(
+                    allow_dismiss=bool(saved_wizard["allow_dismiss"]),
+                    initial_step=int(saved_wizard["step"]),
+                    terms_accepted=bool(saved_wizard["terms"]),
+                    profile_saved=bool(saved_wizard["profile_saved"]),
+                    override_data=saved_wizard["data"],
+                )
         finally:
             self._rebuilding_ui = False
 
@@ -2065,7 +2195,7 @@ class OutreachApp:
 
         tk.Label(
             brand,
-            text="M",
+            text="O",
             bg=t["primary"],
             fg="#FFFFFF",
             font=(self.ui_font, 11, "bold"),
@@ -2076,7 +2206,7 @@ class OutreachApp:
 
         title_col = tk.Frame(brand, bg=t["surface"])
         title_col.pack(side="left")
-        tk.Label(title_col, text="Recruiter Outreach", bg=t["surface"], fg=t["text"], font=(self.ui_font, 12, "bold"), anchor="w").pack(anchor="w")
+        tk.Label(title_col, text=APP_NAME, bg=t["surface"], fg=t["text"], font=(self.ui_font, 12, "bold"), anchor="w").pack(anchor="w")
         tk.Label(title_col, text="Local Gmail desktop sender", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w").pack(anchor="w")
 
         # Right side: theme toggle + status pills
@@ -2170,6 +2300,18 @@ class OutreachApp:
         footer.pack(side="bottom", fill="x")
         tk.Label(footer, text="100% Local App", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold"), anchor="w").pack(fill="x")
         tk.Label(footer, text="Credentials stay in your\nlocal .env file only.", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w", justify="left").pack(fill="x", pady=(2, self._s(6)))
+        btn_guide = FlatButton(
+            footer,
+            "Welcome Guide",
+            lambda: self.open_welcome_wizard(allow_dismiss=True, initial_step=0),
+            t,
+            variant="secondary",
+            font_spec=(self.ui_font, 7, "bold"),
+            padx=self._s(6),
+            pady=2,
+        )
+        btn_guide.pack(fill="x", pady=(0, self._s(4)))
+        self._tip(btn_guide, "Re-open the OutReach intro, field email tips, quick setup & tutorial")
         btn_keys = FlatButton(
             footer,
             "? Shortcuts  (Ctrl+/)",
@@ -3208,6 +3350,8 @@ class OutreachApp:
             "SIGNATURE_LINKEDIN": cfg.signature_linkedin,
             "SIGNATURE_PORTFOLIO": cfg.signature_portfolio,
             "UI_THEME": self.theme_name,
+            "USER_FIELD": self.user_field,
+            "ONBOARDING_COMPLETED": "true" if self.onboarding_completed else "false",
         }
         try:
             write_env_file(self.env_path, data)
