@@ -1,4 +1,4 @@
-"""Modern local desktop UI for Gmail recruiter outreach.
+"""Modern local desktop UI for OutReach (Gmail, Outlook, and Proton Mail).
 
 Zero external dependencies — runs on Python's built-in tkinter/ttk (Tcl/Tk 9+)
 and reuses all email, CSV, template, throttling, and logging logic from
@@ -476,28 +476,113 @@ def format_env_value(value: str) -> str:
     return clean
 
 
+MANAGED_ENV_KEYS = (
+    "EMAIL_PROVIDER",
+    "EMAIL_ADDRESS",
+    "EMAIL_PASSWORD",
+    "GMAIL_ADDRESS",
+    "GMAIL_APP_PASSWORD",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_SECURITY",
+    "SMTP_USERNAME",
+    "SMTP_CA_CERT",
+    "OUTLOOK_CLIENT_ID",
+    "OUTLOOK_TENANT",
+    "SENDER_NAME",
+    "RESUME_PATH",
+    "DEFAULT_ROLE",
+    "DAILY_LIMIT",
+    "MIN_DELAY_SECONDS",
+    "MAX_DELAY_SECONDS",
+    "FOLLOWUP_DAYS",
+    "SIGNATURE_GITHUB",
+    "SIGNATURE_LINKEDIN",
+    "SIGNATURE_PORTFOLIO",
+    "UI_THEME",
+    "USER_FIELD",
+    "ONBOARDING_COMPLETED",
+)
+
+
+def sync_env_to_environ(data: dict[str, str]) -> None:
+    """Sync saved .env keys into os.environ, clearing stale keys when switching providers."""
+    for key in MANAGED_ENV_KEYS:
+        if key in data and data[key] != "":
+            os.environ[key] = data[key]
+        else:
+            os.environ.pop(key, None)
+
+
 def write_env_file(env_path: Path, data: dict[str, str]) -> None:
+    provider = core.normalize_provider(data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
+    email_addr = (data.get("EMAIL_ADDRESS") or data.get("GMAIL_ADDRESS") or "").strip()
+    raw_pw = data.get("EMAIL_PASSWORD") if data.get("EMAIL_PASSWORD") else data.get("GMAIL_APP_PASSWORD", "")
+    email_pw = core.normalize_password(provider, raw_pw or "")
+
     lines = [
         f"# Saved by {APP_NAME} desktop app",
         "# Never share or commit this file to GitHub.",
         "",
-        f"GMAIL_ADDRESS={format_env_value(data.get('GMAIL_ADDRESS', ''))}",
-        f"GMAIL_APP_PASSWORD={format_env_value(data.get('GMAIL_APP_PASSWORD', ''))}",
-        f"SENDER_NAME={format_env_value(data.get('SENDER_NAME', ''))}",
-        f"RESUME_PATH={format_env_value(data.get('RESUME_PATH', ''))}",
-        f"DEFAULT_ROLE={format_env_value(data.get('DEFAULT_ROLE', core.DEFAULT_ROLE_FALLBACK))}",
-        f"DAILY_LIMIT={format_env_value(data.get('DAILY_LIMIT', str(core.DEFAULT_DAILY_LIMIT)))}",
-        f"MIN_DELAY_SECONDS={format_env_value(data.get('MIN_DELAY_SECONDS', str(int(core.DEFAULT_MIN_DELAY))))}",
-        f"MAX_DELAY_SECONDS={format_env_value(data.get('MAX_DELAY_SECONDS', str(int(core.DEFAULT_MAX_DELAY))))}",
-        f"FOLLOWUP_DAYS={format_env_value(data.get('FOLLOWUP_DAYS', str(core.DEFAULT_FOLLOWUP_DAYS)))}",
-        f"SIGNATURE_GITHUB={format_env_value(data.get('SIGNATURE_GITHUB', ''))}",
-        f"SIGNATURE_LINKEDIN={format_env_value(data.get('SIGNATURE_LINKEDIN', ''))}",
-        f"SIGNATURE_PORTFOLIO={format_env_value(data.get('SIGNATURE_PORTFOLIO', ''))}",
-        f"UI_THEME={format_env_value(data.get('UI_THEME', 'light'))}",
-        f"USER_FIELD={format_env_value(data.get('USER_FIELD', 'stem'))}",
-        f"ONBOARDING_COMPLETED={format_env_value(data.get('ONBOARDING_COMPLETED', 'false'))}",
-        "",
+        f"EMAIL_PROVIDER={format_env_value(provider)}",
     ]
+
+    if provider == "gmail":
+        lines.extend(
+            [
+                f"GMAIL_ADDRESS={format_env_value(email_addr)}",
+                f"GMAIL_APP_PASSWORD={format_env_value(email_pw)}",
+            ]
+        )
+    elif provider == "outlook":
+        lines.append(f"EMAIL_ADDRESS={format_env_value(email_addr)}")
+    else:
+        lines.extend(
+            [
+                f"EMAIL_ADDRESS={format_env_value(email_addr)}",
+                f"EMAIL_PASSWORD={format_env_value(email_pw)}",
+            ]
+        )
+        if provider == "proton_bridge":
+            spec = core.get_provider_spec("proton_bridge")
+            host = (data.get("SMTP_HOST") or spec.default_host).strip()
+            port = (data.get("SMTP_PORT") or str(spec.default_port)).strip()
+            sec = (data.get("SMTP_SECURITY") or spec.default_security).strip().lower()
+            lines.extend(
+                [
+                    f"SMTP_HOST={format_env_value(host)}",
+                    f"SMTP_PORT={format_env_value(port)}",
+                    f"SMTP_SECURITY={format_env_value(sec)}",
+                ]
+            )
+            if (data.get("SMTP_CA_CERT") or "").strip():
+                lines.append(f"SMTP_CA_CERT={format_env_value(data.get('SMTP_CA_CERT', ''))}")
+
+    # Preserve Outlook Client ID / tenant if configured (even when temporarily on another provider)
+    outlook_cid = (data.get("OUTLOOK_CLIENT_ID") or "").strip()
+    outlook_tenant = (data.get("OUTLOOK_TENANT") or "").strip()
+    if provider == "outlook" or outlook_cid:
+        lines.append(f"OUTLOOK_CLIENT_ID={format_env_value(outlook_cid)}")
+        lines.append(f"OUTLOOK_TENANT={format_env_value(outlook_tenant or core.DEFAULT_OUTLOOK_TENANT)}")
+
+    lines.extend(
+        [
+            f"SENDER_NAME={format_env_value(data.get('SENDER_NAME', ''))}",
+            f"RESUME_PATH={format_env_value(data.get('RESUME_PATH', ''))}",
+            f"DEFAULT_ROLE={format_env_value(data.get('DEFAULT_ROLE', core.DEFAULT_ROLE_FALLBACK))}",
+            f"DAILY_LIMIT={format_env_value(data.get('DAILY_LIMIT', str(core.DEFAULT_DAILY_LIMIT)))}",
+            f"MIN_DELAY_SECONDS={format_env_value(data.get('MIN_DELAY_SECONDS', str(int(core.DEFAULT_MIN_DELAY))))}",
+            f"MAX_DELAY_SECONDS={format_env_value(data.get('MAX_DELAY_SECONDS', str(int(core.DEFAULT_MAX_DELAY))))}",
+            f"FOLLOWUP_DAYS={format_env_value(data.get('FOLLOWUP_DAYS', str(core.DEFAULT_FOLLOWUP_DAYS)))}",
+            f"SIGNATURE_GITHUB={format_env_value(data.get('SIGNATURE_GITHUB', ''))}",
+            f"SIGNATURE_LINKEDIN={format_env_value(data.get('SIGNATURE_LINKEDIN', ''))}",
+            f"SIGNATURE_PORTFOLIO={format_env_value(data.get('SIGNATURE_PORTFOLIO', ''))}",
+            f"UI_THEME={format_env_value(data.get('UI_THEME', 'light'))}",
+            f"USER_FIELD={format_env_value(data.get('USER_FIELD', 'stem'))}",
+            f"ONBOARDING_COMPLETED={format_env_value(data.get('ONBOARDING_COMPLETED', 'false'))}",
+            "",
+        ]
+    )
     env_path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -1536,16 +1621,102 @@ class SentHistoryDialog(tk.Toplevel):
             tk.Label(wrap, text="No emails have been logged yet.", bg=theme["bg"], fg=theme["text_muted"], font=(ui_font, 9)).pack(pady=(s(8), 0))
 
 
+class OutlookSetupGuideDialog(tk.Toplevel):
+    """Plain-English 4-step walkthrough for registering a free Microsoft Entra App Client ID."""
+
+    def __init__(self, parent: tk.Misc, ui_font: str, theme: dict, scale: float = 1.0) -> None:
+        super().__init__(parent)
+        s = lambda px: max(1, int(round(px * scale)))
+        self.title("Outlook / Microsoft 365 Setup Guide")
+        self.configure(bg=theme["bg"])
+        self.transient(parent)
+        self.grab_set()
+        self.geometry(f"{s(620)}x{s(470)}")
+        self.minsize(s(500), s(380))
+        apply_windows_titlebar_style(self, theme)
+
+        wrap = tk.Frame(self, bg=theme["bg"], padx=s(20), pady=s(16))
+        wrap.pack(fill="both", expand=True)
+
+        tk.Label(
+            wrap,
+            text="How to Connect Outlook / Hotmail / Microsoft 365",
+            bg=theme["bg"],
+            fg=theme["text"],
+            font=(ui_font, 13, "bold"),
+            anchor="w",
+        ).pack(fill="x")
+        tk.Label(
+            wrap,
+            text="Free one-time Microsoft Entra public-client App ID — no client secret required.",
+            bg=theme["bg"],
+            fg=theme["text_muted"],
+            font=(ui_font, 8),
+            anchor="w",
+        ).pack(fill="x", pady=(2, s(10)))
+
+        box = tk.Frame(wrap, bg=theme["border_strong"], padx=1, pady=1)
+        box.pack(fill="both", expand=True, pady=(0, s(12)))
+        txt = tk.Text(
+            box,
+            width=1,
+            height=12,
+            bg=theme["surface"],
+            fg=theme["text"],
+            font=(ui_font, 9),
+            relief="flat",
+            wrap="word",
+            padx=s(14),
+            pady=s(12),
+            spacing1=1,
+            spacing3=2,
+        )
+        sb = ttk.Scrollbar(box, orient="vertical", command=txt.yview)
+        txt.configure(yscrollcommand=sb.set)
+        txt.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        txt.insert("1.0", core.OUTLOOK_SETUP_GUIDE_TEXT.strip())
+        txt.configure(state="disabled")
+
+        foot = tk.Frame(wrap, bg=theme["bg"])
+        foot.pack(fill="x")
+        entra_url = core.get_provider_spec("outlook").help_url
+        FlatButton(
+            foot,
+            "Open Entra App Registrations ↗",
+            lambda: webbrowser.open(entra_url),
+            theme,
+            variant="primary",
+            font_spec=(ui_font, 9, "bold"),
+            padx=s(12),
+            pady=s(6),
+        ).pack(side="left")
+        FlatButton(
+            foot,
+            "Close",
+            self.destroy,
+            theme,
+            variant="secondary",
+            font_spec=(ui_font, 9),
+            padx=s(14),
+            pady=s(6),
+        ).pack(side="right")
+        self.bind("<Escape>", lambda _e: self.destroy())
+
+
 class OutreachApp:
     def __init__(self, root: tk.Tk, base_dir: Path | None = None, *, skip_welcome: bool = False) -> None:
         self.root = root
         self.base_dir = (base_dir or Path(__file__).resolve().parent).resolve()
 
         self.env_path = self.base_dir / core.DEFAULT_ENV
+        self.outlook_token_path = self.base_dir / core.DEFAULT_OUTLOOK_TOKEN_FILE
         self.csv_path = self.base_dir / core.DEFAULT_CSV
         self.template_path = (self.base_dir / core.DEFAULT_TEMPLATE).resolve()
         self.log_path = self.base_dir / core.DEFAULT_LOG
         self.welcome_overlay: WelcomeOverlay | None = None
+        self.outlook_cancel_event = threading.Event()
+        self.is_signing_in_outlook = False
 
         # On a fresh GitHub clone, seed recruiters.csv from recruiters.example.csv if missing
         example_csv = self.base_dir / "recruiters.example.csv"
@@ -1646,9 +1817,15 @@ class OutreachApp:
         self.var_test_to = tk.StringVar(value="")
         self.var_alert_on_done = tk.BooleanVar(value=True)
 
+        self.var_provider = tk.StringVar(value=core.DEFAULT_PROVIDER)
         self.var_gmail = tk.StringVar()
         self.var_app_password = tk.StringVar()
         self.var_show_password = tk.BooleanVar(value=False)
+        self.var_smtp_host = tk.StringVar(value="127.0.0.1")
+        self.var_smtp_port = tk.StringVar(value="1025")
+        self.var_smtp_security = tk.StringVar(value="starttls")
+        self.var_outlook_client_id = tk.StringVar()
+        self.var_outlook_tenant = tk.StringVar(value=core.DEFAULT_OUTLOOK_TENANT)
         self.var_sender_name = tk.StringVar()
         self.var_sig_github = tk.StringVar()
         self.var_sig_linkedin = tk.StringVar()
@@ -1667,6 +1844,7 @@ class OutreachApp:
         self.views: dict[str, tk.Frame] = {}
         self.filter_pills: dict[str, FlatButton] = {}
         self.audience_pills: dict[str, FlatButton] = {}
+        self._provider_buttons: dict[str, FlatButton] = {}
         self.active_view = "recruiters"
         self.preview_indices: list[int] = []
         self._rebuilding_ui = False
@@ -1765,8 +1943,19 @@ class OutreachApp:
             return
         self.close_welcome_wizard()
         init_data = dict(self.env_data)
-        init_data.setdefault("GMAIL_ADDRESS", self.var_gmail.get().strip())
-        init_data.setdefault("GMAIL_APP_PASSWORD", self.var_app_password.get().strip())
+        cur_provider = core.normalize_provider(self.var_provider.get())
+        init_data.setdefault("EMAIL_PROVIDER", cur_provider)
+        cur_email = self.var_gmail.get().strip()
+        cur_pw = self.var_app_password.get().strip()
+        init_data.setdefault("EMAIL_ADDRESS", cur_email)
+        init_data.setdefault("EMAIL_PASSWORD", cur_pw)
+        init_data.setdefault("GMAIL_ADDRESS", cur_email)
+        init_data.setdefault("GMAIL_APP_PASSWORD", cur_pw)
+        init_data.setdefault("SMTP_HOST", self.var_smtp_host.get().strip())
+        init_data.setdefault("SMTP_PORT", self.var_smtp_port.get().strip())
+        init_data.setdefault("SMTP_SECURITY", self.var_smtp_security.get().strip())
+        init_data.setdefault("OUTLOOK_CLIENT_ID", self.var_outlook_client_id.get().strip())
+        init_data.setdefault("OUTLOOK_TENANT", self.var_outlook_tenant.get().strip() or core.DEFAULT_OUTLOOK_TENANT)
         init_data.setdefault("SENDER_NAME", self.var_sender_name.get().strip())
         init_data.setdefault("RESUME_PATH", self.var_resume_path.get().strip())
         init_data.setdefault("DEFAULT_ROLE", self.var_default_role.get().strip() or core.DEFAULT_ROLE_FALLBACK)
@@ -1795,6 +1984,7 @@ class OutreachApp:
             on_complete=self._finish_welcome_wizard,
             on_dismiss=self.close_welcome_wizard if allow_dismiss else None,
             on_toggle_theme=self.toggle_theme,
+            on_show_outlook_guide=self.show_outlook_setup_guide,
         )
         self.welcome_overlay.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.welcome_overlay.lift()
@@ -1819,26 +2009,62 @@ class OutreachApp:
         merged["ONBOARDING_COMPLETED"] = "true"
 
         if apply_profile:
+            new_provider = core.normalize_provider(wiz_data.get("EMAIL_PROVIDER", existing.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER)))
+            old_provider = core.normalize_provider(existing.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
+            merged["EMAIL_PROVIDER"] = new_provider
+
+            new_email = (wiz_data.get("EMAIL_ADDRESS") or wiz_data.get("GMAIL_ADDRESS") or "").strip()
+            new_pw = wiz_data.get("EMAIL_PASSWORD") or wiz_data.get("GMAIL_APP_PASSWORD") or ""
+            prev_pw = existing.get("EMAIL_PASSWORD") or existing.get("GMAIL_APP_PASSWORD") or ""
+            # Preserve existing secret when wizard password field was left blank for the same provider
+            if not new_pw and prev_pw and new_provider == old_provider:
+                new_pw = prev_pw
+
+            if new_provider == "gmail":
+                merged["GMAIL_ADDRESS"] = new_email
+                merged["GMAIL_APP_PASSWORD"] = core.normalize_password("gmail", new_pw)
+                merged.pop("EMAIL_ADDRESS", None)
+                merged.pop("EMAIL_PASSWORD", None)
+            elif new_provider == "outlook":
+                merged["EMAIL_ADDRESS"] = new_email
+                merged.pop("EMAIL_PASSWORD", None)
+                merged.pop("GMAIL_ADDRESS", None)
+                merged.pop("GMAIL_APP_PASSWORD", None)
+            else:
+                merged["EMAIL_ADDRESS"] = new_email
+                merged["EMAIL_PASSWORD"] = core.normalize_password(new_provider, new_pw)
+                merged.pop("GMAIL_ADDRESS", None)
+                merged.pop("GMAIL_APP_PASSWORD", None)
+                if new_provider == "proton_bridge":
+                    b_spec = core.get_provider_spec("proton_bridge")
+                    merged["SMTP_HOST"] = (wiz_data.get("SMTP_HOST") or existing.get("SMTP_HOST") or b_spec.default_host).strip()
+                    merged["SMTP_PORT"] = (wiz_data.get("SMTP_PORT") or existing.get("SMTP_PORT") or str(b_spec.default_port)).strip()
+                    merged["SMTP_SECURITY"] = (wiz_data.get("SMTP_SECURITY") or existing.get("SMTP_SECURITY") or b_spec.default_security).strip().lower()
+
+            wiz_cid = (wiz_data.get("OUTLOOK_CLIENT_ID") or "").strip()
+            if wiz_cid or new_provider == "outlook":
+                if wiz_cid:
+                    merged["OUTLOOK_CLIENT_ID"] = wiz_cid
+                elif existing.get("OUTLOOK_CLIENT_ID"):
+                    merged["OUTLOOK_CLIENT_ID"] = existing["OUTLOOK_CLIENT_ID"]
+                else:
+                    merged["OUTLOOK_CLIENT_ID"] = ""
+            if wiz_data.get("OUTLOOK_TENANT"):
+                merged["OUTLOOK_TENANT"] = wiz_data["OUTLOOK_TENANT"].strip()
+
             for key in (
                 "SENDER_NAME",
-                "GMAIL_ADDRESS",
-                "GMAIL_APP_PASSWORD",
                 "RESUME_PATH",
                 "DEFAULT_ROLE",
                 "SIGNATURE_LINKEDIN",
                 "SIGNATURE_GITHUB",
                 "SIGNATURE_PORTFOLIO",
             ):
-                val = wiz_data.get(key, "")
-                # Preserve existing App Password if wizard field was left empty
-                if key == "GMAIL_APP_PASSWORD" and not val and existing.get(key):
-                    continue
-                merged[key] = val
+                merged[key] = wiz_data.get(key, "")
 
         try:
             write_env_file(self.env_path, merged)
-            for k, v in merged.items():
-                os.environ[k] = v
+            sync_env_to_environ(read_env_dict(self.env_path))
         except OSError as exc:
             messagebox.showwarning("Could Not Save .env", f"Setup finished, but saving .env failed:\n{exc}", parent=self.root)
 
@@ -1935,6 +2161,7 @@ class OutreachApp:
 
     def _on_root_destroy(self, event: tk.Event) -> None:
         if event.widget is self.root:
+            self.outlook_cancel_event.set()
             self._destroyed = True
             self._cancel_timers()
 
@@ -1986,6 +2213,7 @@ class OutreachApp:
             self.views.clear()
             self.filter_pills.clear()
             self.audience_pills.clear()
+            self._provider_buttons.clear()
             self._tooltips.clear()
 
             self._configure_ttk_styles()
@@ -2000,10 +2228,11 @@ class OutreachApp:
             self.template_dirty = saved_dirty
             self.tpl_dirty_lbl.configure(text="● Unsaved changes" if saved_dirty else "")
 
-            # Restore password visibility state
+            # Restore password visibility & active provider UI state
             showing = self.var_show_password.get()
             self.pw_entry.configure(show="" if showing else "•")
             self.btn_toggle_pw.set_text("Hide" if showing else "Show")
+            self._sync_provider_ui()
 
             # Restore activity log entries & progress
             self.log_text.configure(state="normal")
@@ -2207,7 +2436,7 @@ class OutreachApp:
         title_col = tk.Frame(brand, bg=t["surface"])
         title_col.pack(side="left")
         tk.Label(title_col, text=APP_NAME, bg=t["surface"], fg=t["text"], font=(self.ui_font, 12, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(title_col, text="Local Gmail desktop sender", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w").pack(anchor="w")
+        tk.Label(title_col, text="Local email desktop sender", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w").pack(anchor="w")
 
         # Right side: theme toggle + status pills
         right_hdr = tk.Frame(header, bg=t["surface"])
@@ -2260,7 +2489,7 @@ class OutreachApp:
             command=lambda: self.show_view("settings"),
         )
         self.pill_gmail.pack(side="right", padx=(0, self._s(6)))
-        self._tip(self.pill_gmail, "Click to configure Gmail account & App Password")
+        self._tip(self.pill_gmail, "Click to configure email provider & login (Gmail, Outlook, or Proton Mail)")
 
         # Main Body (Sidebar + Content Area)
         body = tk.Frame(self.root, bg=t["bg"])
@@ -2280,7 +2509,7 @@ class OutreachApp:
             ("recruiters", "Recruiters", "CSV, replies & notes"),
             ("template", "Templates", "Edit & live preview"),
             ("send", "Send", "Test & live batch"),
-            ("settings", "Settings", "Gmail, PDF & limits"),
+            ("settings", "Settings", "Email, PDF & limits"),
         ]
         for key, label, subtitle in nav_items:
             row = tk.Frame(nav_inner, bg=t["surface"], padx=self._s(10), pady=self._s(8), cursor="hand2")
@@ -3061,7 +3290,7 @@ class OutreachApp:
         right.pack(side="right", pady=self._s(4))
         self.btn_save_settings = FlatButton(right, "Save Settings", self.save_settings, t, variant="primary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(14), pady=self._s(6))
         self.btn_save_settings.pack(side="right")
-        self.btn_verify_login = FlatButton(right, "Verify Gmail Login", self.verify_gmail_login, t, variant="secondary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(12), pady=self._s(6))
+        self.btn_verify_login = FlatButton(right, "Verify Connection", self.verify_gmail_login, t, variant="secondary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(12), pady=self._s(6))
         self.btn_verify_login.pack(side="right", padx=(0, self._s(8)))
 
         grid = tk.Frame(view, bg=t["bg"])
@@ -3069,32 +3298,83 @@ class OutreachApp:
         grid.columnconfigure(0, weight=1, uniform="set")
         grid.columnconfigure(1, weight=1, uniform="set")
 
-        # Left column: Gmail account + Shared Signature
+        # Left column: Email account + Shared Signature
         left_col = tk.Frame(grid, bg=t["bg"])
         left_col.grid(row=0, column=0, sticky="new", padx=(0, self._s(8)))
 
-        gmail_card = Card(left_col, t, padx=self._s(18), pady=self._s(13))
+        gmail_card = Card(left_col, t, padx=self._s(18), pady=self._s(12))
         gmail_card.pack(fill="x", pady=(0, self._s(10)))
 
-        tk.Label(gmail_card.body, text="Gmail Account (SMTP)", bg=t["surface"], fg=t["text"], font=(self.ui_font, 11, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(8)))
-        self._form_entry(gmail_card.body, "Gmail Address", self.var_gmail)
+        self.account_card_title = tk.Label(gmail_card.body, text="Email Account", bg=t["surface"], fg=t["text"], font=(self.ui_font, 11, "bold"), anchor="w")
+        self.account_card_title.pack(fill="x", pady=(0, self._s(6)))
 
-        pw_hdr = tk.Frame(gmail_card.body, bg=t["surface"])
-        pw_hdr.pack(fill="x", pady=(0, 3))
-        tk.Label(pw_hdr, text="16-Character App Password", bg=t["surface"], fg=t["text"], font=(self.ui_font, 9, "bold")).pack(side="left")
-        link = tk.Label(pw_hdr, text="Get App Password ↗", bg=t["surface"], fg=t["primary"], font=(self.ui_font, 8, "underline"), cursor="hand2")
-        link.pack(side="right")
-        link.bind("<Button-1>", lambda _e: webbrowser.open("https://myaccount.google.com/apppasswords"))
+        # Provider selector pills (Gmail | Outlook / 365 | Proton Bridge | Proton SMTP)
+        prov_row = tk.Frame(gmail_card.body, bg=t["surface"])
+        prov_row.pack(fill="x", pady=(0, self._s(8)))
+        self._provider_buttons.clear()
+        cur_prov = core.normalize_provider(self.var_provider.get())
+        for idx, spec in enumerate(core.PROVIDERS):
+            prov_row.columnconfigure(idx, weight=1, uniform="prov")
+            pbtn = FlatButton(
+                prov_row,
+                spec.short_label,
+                lambda k=spec.key: self._select_provider(k),
+                t,
+                variant="primary" if spec.key == cur_prov else "secondary",
+                font_spec=(self.ui_font, 8, "bold"),
+                padx=self._s(5),
+                pady=self._s(4),
+            )
+            pbtn.grid(row=0, column=idx, sticky="ew", padx=(0, self._s(4) if idx < len(core.PROVIDERS) - 1 else 0))
+            self._provider_buttons[spec.key] = pbtn
 
-        pw_row = tk.Frame(gmail_card.body, bg=t["surface"])
+        self.lbl_email_addr = tk.Label(gmail_card.body, text="Gmail Address", bg=t["surface"], fg=t["text"], font=(self.ui_font, 9, "bold"), anchor="w")
+        self.lbl_email_addr.pack(fill="x", pady=(0, 2))
+        self.email_entry = ttk.Entry(gmail_card.body, textvariable=self.var_gmail, font=(self.ui_font, 9))
+        self.email_entry.pack(fill="x", ipady=self._s(2), pady=(0, self._s(7)))
+        self.email_entry.bind("<FocusOut>", self._auto_detect_provider_from_entry, add="+")
+
+        # Container holding whichever credential block matches the active provider
+        self.creds_slot = tk.Frame(gmail_card.body, bg=t["surface"])
+        self.creds_slot.pack(fill="x")
+
+        # --- SMTP credentials block (Gmail, Proton Bridge, Proton SMTP) ---
+        self.smtp_creds_frame = tk.Frame(self.creds_slot, bg=t["surface"])
+        pw_hdr = tk.Frame(self.smtp_creds_frame, bg=t["surface"])
+        pw_hdr.pack(fill="x", pady=(0, 2))
+        self.lbl_pw = tk.Label(pw_hdr, text="16-Character App Password", bg=t["surface"], fg=t["text"], font=(self.ui_font, 9, "bold"))
+        self.lbl_pw.pack(side="left")
+        self.lbl_pw_help = tk.Label(pw_hdr, text="Get App Password ↗", bg=t["surface"], fg=t["primary"], font=(self.ui_font, 8, "underline"), cursor="hand2")
+        self.lbl_pw_help.pack(side="right")
+        self.lbl_pw_help.bind("<Button-1>", lambda _e: self._open_provider_help())
+
+        pw_row = tk.Frame(self.smtp_creds_frame, bg=t["surface"])
         pw_row.pack(fill="x", pady=(0, 3))
         self.pw_entry = ttk.Entry(pw_row, textvariable=self.var_app_password, show="•", font=(self.mono_font, 10))
         self.pw_entry.pack(side="left", fill="x", expand=True, ipady=self._s(2))
         self.btn_toggle_pw = FlatButton(pw_row, "Show", self._toggle_password_visibility, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(9), pady=self._s(3))
         self.btn_toggle_pw.pack(side="left", padx=(self._s(6), 0))
 
-        tk.Label(
-            gmail_card.body,
+        # Proton Mail Bridge inline server row (packed only for proton_bridge)
+        self.bridge_server_row = tk.Frame(self.smtp_creds_frame, bg=t["surface"])
+        self.bridge_server_row.columnconfigure(0, weight=2)
+        self.bridge_server_row.columnconfigure(1, weight=1)
+        self.bridge_server_row.columnconfigure(2, weight=1)
+        h_cell = tk.Frame(self.bridge_server_row, bg=t["surface"])
+        h_cell.grid(row=0, column=0, sticky="ew", padx=(0, self._s(6)))
+        tk.Label(h_cell, text="Bridge Host", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 7, "bold"), anchor="w").pack(fill="x")
+        ttk.Entry(h_cell, textvariable=self.var_smtp_host, font=(self.mono_font, 8)).pack(fill="x", ipady=1)
+        p_cell = tk.Frame(self.bridge_server_row, bg=t["surface"])
+        p_cell.grid(row=0, column=1, sticky="ew", padx=(0, self._s(6)))
+        tk.Label(p_cell, text="SMTP Port", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 7, "bold"), anchor="w").pack(fill="x")
+        ttk.Entry(p_cell, textvariable=self.var_smtp_port, width=6, font=(self.mono_font, 8)).pack(fill="x", ipady=1)
+        s_cell = tk.Frame(self.bridge_server_row, bg=t["surface"])
+        s_cell.grid(row=0, column=2, sticky="ew")
+        tk.Label(s_cell, text="Security", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 7, "bold"), anchor="w").pack(fill="x")
+        ttk.Combobox(s_cell, textvariable=self.var_smtp_security, values=("starttls", "ssl"), state="readonly", width=8, font=(self.ui_font, 8)).pack(fill="x")
+
+        self.lbl_smtp_hint = tk.Label(
+            self.smtp_creds_frame,
             text="Requires 2-Step Verification. Spaces are stripped automatically.",
             bg=t["surface"],
             fg=t["text_muted"],
@@ -3102,7 +3382,41 @@ class OutreachApp:
             anchor="w",
             wraplength=self._s(380),
             justify="left",
-        ).pack(fill="x", pady=(0, self._s(8)))
+        )
+        self.lbl_smtp_hint.pack(fill="x", pady=(2, self._s(7)))
+
+        # --- Outlook OAuth2 / Microsoft Graph block ---
+        self.outlook_creds_frame = tk.Frame(self.creds_slot, bg=t["surface"])
+        cid_hdr = tk.Frame(self.outlook_creds_frame, bg=t["surface"])
+        cid_hdr.pack(fill="x", pady=(0, 2))
+        tk.Label(cid_hdr, text="Microsoft Entra App Client ID", bg=t["surface"], fg=t["text"], font=(self.ui_font, 9, "bold")).pack(side="left")
+        cid_help = tk.Label(cid_hdr, text="How to get one ?", bg=t["surface"], fg=t["primary"], font=(self.ui_font, 8, "underline"), cursor="hand2")
+        cid_help.pack(side="right")
+        cid_help.bind("<Button-1>", lambda _e: self.show_outlook_setup_guide())
+        cid_entry = ttk.Entry(self.outlook_creds_frame, textvariable=self.var_outlook_client_id, font=(self.mono_font, 9))
+        cid_entry.pack(fill="x", ipady=self._s(2), pady=(0, self._s(6)))
+        cid_entry.bind("<KeyRelease>", lambda _e: (self._refresh_outlook_auth_badge(), self.refresh_all_indicators()), add="+")
+
+        oa_row = tk.Frame(self.outlook_creds_frame, bg=t["surface"])
+        oa_row.pack(fill="x", pady=(0, self._s(4)))
+        self.btn_outlook_signin = FlatButton(oa_row, "Sign in with Microsoft", self.start_outlook_signin, t, variant="primary", font_spec=(self.ui_font, 8, "bold"), padx=self._s(10), pady=self._s(4))
+        self.btn_outlook_signin.pack(side="left")
+        self.btn_outlook_cancel = FlatButton(oa_row, "Cancel", self.cancel_outlook_signin, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(8), pady=self._s(4))
+        self.btn_outlook_signout = FlatButton(oa_row, "Sign Out", self.sign_out_outlook, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(8), pady=self._s(4))
+        self.btn_outlook_signout.pack(side="left", padx=(self._s(6), 0))
+        self.outlook_auth_lbl = tk.Label(oa_row, text="Not signed in", bg=t["surface"], fg=t["warn"], font=(self.ui_font, 8, "bold"), anchor="w", justify="left", wraplength=self._s(165))
+        self.outlook_auth_lbl.pack(side="left", padx=(self._s(8), 0), fill="x", expand=True)
+
+        tk.Label(
+            self.outlook_creds_frame,
+            text="Uses OAuth 2.0 + Microsoft Graph (saves to Sent Items). Token stays locally in .outlook_token.json. PDF limit: 3 MB.",
+            bg=t["surface"],
+            fg=t["text_muted"],
+            font=(self.ui_font, 7),
+            anchor="w",
+            wraplength=self._s(380),
+            justify="left",
+        ).pack(fill="x", pady=(0, self._s(6)))
 
         self._form_entry(gmail_card.body, "Your Display Name ({sender_name})", self.var_sender_name)
 
@@ -3117,6 +3431,7 @@ class OutreachApp:
             justify="left",
         )
         self.login_status_lbl.pack(fill="x")
+        self._sync_provider_ui()
 
         # Shared signature card (auto-populates {signature} across all templates)
         sig_card = Card(left_col, t, padx=self._s(18), pady=self._s(12))
@@ -3222,14 +3537,166 @@ class OutreachApp:
     # =========================================================================
     # SETTINGS, CSV & MULTI-TEMPLATE MANAGEMENT
     # =========================================================================
+    def show_outlook_setup_guide(self) -> None:
+        OutlookSetupGuideDialog(self.root, self.ui_font, self.theme, scale=self.dpi_scale)
+
+    def _open_provider_help(self) -> None:
+        spec = core.get_provider_spec(self.var_provider.get())
+        if spec.key == "outlook":
+            self.show_outlook_setup_guide()
+        else:
+            webbrowser.open(spec.help_url)
+
+    def _select_provider(self, provider_key: str) -> None:
+        if self.is_busy:
+            return
+        key = core.normalize_provider(provider_key)
+        prev = core.normalize_provider(self.var_provider.get())
+        self.var_provider.set(key)
+        spec = core.get_provider_spec(key)
+        if key == "proton_bridge":
+            if not self.var_smtp_host.get().strip() or prev != "proton_bridge":
+                self.var_smtp_host.set(self.env_data.get("SMTP_HOST", spec.default_host) if prev == "proton_bridge" else spec.default_host)
+                self.var_smtp_port.set(self.env_data.get("SMTP_PORT", str(spec.default_port)) if prev == "proton_bridge" else str(spec.default_port))
+                self.var_smtp_security.set(self.env_data.get("SMTP_SECURITY", spec.default_security) if prev == "proton_bridge" else spec.default_security)
+        self._sync_provider_ui()
+        self.login_status_lbl.configure(text="")
+        self._update_settings_resume_hint()
+        self.refresh_all_indicators()
+        self.update_live_preview()
+
+    def _auto_detect_provider_from_entry(self, _event=None) -> None:
+        if self.is_busy or getattr(self, "_rebuilding_ui", False):
+            return
+        detected = core.detect_provider_from_email(self.var_gmail.get())
+        cur = core.normalize_provider(self.var_provider.get())
+        if detected and detected != cur:
+            self._select_provider(detected)
+            spec = core.get_provider_spec(detected)
+            self._set_status(f"Switched email provider to {spec.label} based on address.", self.theme["text_secondary"])
+
+    def _refresh_outlook_auth_badge(self) -> None:
+        if not hasattr(self, "outlook_auth_lbl"):
+            return
+        t = self.theme
+        cid = self.var_outlook_client_id.get().strip() or core.DEFAULT_OUTLOOK_CLIENT_ID
+        st = core.get_outlook_token_status(self.outlook_token_path, cid)
+        if st["connected"]:
+            who = st["email"] or "Microsoft account"
+            short = who if len(who) <= 24 else f"{who[:21]}…"
+            self.outlook_auth_lbl.configure(text=f"✓ {short}", fg=t["success"])
+            self.btn_outlook_signin.set_text("Reconnect")
+            self.btn_outlook_signin.set_variant("secondary")
+            self.btn_outlook_signout.set_enabled(not self.is_busy)
+        elif st["client_mismatch"]:
+            self.outlook_auth_lbl.configure(text="Client ID changed — sign in again", fg=t["warn"])
+            self.btn_outlook_signin.set_text("Sign in with Microsoft")
+            self.btn_outlook_signin.set_variant("primary")
+            self.btn_outlook_signout.set_enabled(not self.is_busy)
+        else:
+            self.outlook_auth_lbl.configure(text="Not signed in", fg=t["warn"])
+            self.btn_outlook_signin.set_text("Sign in with Microsoft")
+            self.btn_outlook_signin.set_variant("primary")
+            self.btn_outlook_signout.set_enabled(False)
+
+        if self.is_signing_in_outlook:
+            if not self.btn_outlook_cancel.winfo_manager():
+                self.btn_outlook_cancel.pack(side="left", padx=(self._s(6), 0), before=self.btn_outlook_signout)
+            self.btn_outlook_cancel.set_enabled(True)
+        else:
+            if self.btn_outlook_cancel.winfo_manager():
+                self.btn_outlook_cancel.pack_forget()
+
+    def _sync_provider_ui(self) -> None:
+        if not hasattr(self, "creds_slot"):
+            return
+        key = core.normalize_provider(self.var_provider.get())
+        spec = core.get_provider_spec(key)
+        for k, btn in self._provider_buttons.items():
+            btn.set_variant("primary" if k == key else "secondary")
+
+        self.account_card_title.configure(text=f"Email Account · {spec.label}")
+        self.lbl_email_addr.configure(text=spec.email_label)
+
+        self.smtp_creds_frame.pack_forget()
+        self.outlook_creds_frame.pack_forget()
+        if spec.transport == "outlook_graph":
+            self.outlook_creds_frame.pack(fill="x")
+            self._refresh_outlook_auth_badge()
+        else:
+            self.lbl_pw.configure(text=spec.password_label)
+            self.lbl_pw_help.configure(text=spec.help_link_text)
+            self.lbl_smtp_hint.configure(text=spec.hint)
+            if key == "proton_bridge":
+                if not self.bridge_server_row.winfo_manager():
+                    self.bridge_server_row.pack(fill="x", pady=(self._s(3), self._s(2)), before=self.lbl_smtp_hint)
+            else:
+                if self.bridge_server_row.winfo_manager():
+                    self.bridge_server_row.pack_forget()
+            self.smtp_creds_frame.pack(fill="x")
+
+    def _credentials_ready_summary(self) -> tuple[bool, str, str]:
+        """Return (is_ready, display_email, missing_note) for the active email provider."""
+        key = core.normalize_provider(self.var_provider.get())
+        spec = core.get_provider_spec(key)
+        typed = self.var_gmail.get().strip()
+
+        if spec.transport == "outlook_graph":
+            cid = self.var_outlook_client_id.get().strip() or core.DEFAULT_OUTLOOK_CLIENT_ID
+            st = core.get_outlook_token_status(self.outlook_token_path, cid)
+            disp = typed or st["email"]
+            if not core.is_valid_client_id(cid):
+                return False, disp, "Add Outlook Client ID & sign in under Settings"
+            if st["client_mismatch"]:
+                return False, disp, "Client ID changed — sign in to Outlook again in Settings"
+            if not st["connected"]:
+                return False, disp, "Click 'Sign in with Microsoft' in Settings"
+            if typed and (not core.is_valid_email(typed) or core.is_placeholder_email(typed) or core.is_placeholder_sender_email(typed)):
+                return False, disp, "Fix Outlook email address in Settings"
+            return True, disp or "Connected", ""
+
+        pw = core.normalize_password(key, self.var_app_password.get())
+        ok = (
+            core.is_valid_email(typed)
+            and not core.is_placeholder_email(typed)
+            and not core.is_placeholder_sender_email(typed)
+            and bool(pw)
+            and not core.is_placeholder_secret(pw)
+        )
+        if not ok:
+            return False, typed, f"Configure {spec.pill_prefix} & {spec.password_short_label} in Settings"
+        return True, typed, ""
+
     def load_settings(self) -> None:
         self.env_data = read_env_dict(self.env_path)
-        gmail = self.env_data.get("GMAIL_ADDRESS", "")
-        self.var_gmail.set(gmail)
+        provider = core.normalize_provider(self.env_data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
+        spec = core.get_provider_spec(provider)
+        self.var_provider.set(provider)
+
+        addr = (self.env_data.get("EMAIL_ADDRESS") or self.env_data.get("GMAIL_ADDRESS") or "").strip()
+        if not addr and provider == "outlook":
+            st = core.get_outlook_token_status(
+                self.outlook_token_path,
+                self.env_data.get("OUTLOOK_CLIENT_ID", "").strip() or core.DEFAULT_OUTLOOK_CLIENT_ID,
+            )
+            addr = st["email"]
+        self.var_gmail.set(addr)
         if not self.var_test_to.get().strip() or self.var_test_to.get().strip() == self._prev_gmail_for_test:
-            self.var_test_to.set(gmail)
-        self._prev_gmail_for_test = gmail
-        self.var_app_password.set(self.env_data.get("GMAIL_APP_PASSWORD", ""))
+            self.var_test_to.set(addr)
+        self._prev_gmail_for_test = addr
+
+        pw = self.env_data.get("EMAIL_PASSWORD") or self.env_data.get("GMAIL_APP_PASSWORD") or ""
+        self.var_app_password.set(pw)
+
+        bridge_spec = core.get_provider_spec("proton_bridge")
+        self.var_smtp_host.set(self.env_data.get("SMTP_HOST", bridge_spec.default_host if provider == "proton_bridge" else spec.default_host) or bridge_spec.default_host)
+        self.var_smtp_port.set(self.env_data.get("SMTP_PORT", str(bridge_spec.default_port if provider == "proton_bridge" else spec.default_port)) or str(bridge_spec.default_port))
+        sec_val = (self.env_data.get("SMTP_SECURITY") or bridge_spec.default_security).strip().lower()
+        self.var_smtp_security.set(sec_val if sec_val in {"starttls", "ssl"} else "starttls")
+
+        self.var_outlook_client_id.set(self.env_data.get("OUTLOOK_CLIENT_ID", ""))
+        self.var_outlook_tenant.set(self.env_data.get("OUTLOOK_TENANT", core.DEFAULT_OUTLOOK_TENANT) or core.DEFAULT_OUTLOOK_TENANT)
+
         self.var_sender_name.set(self.env_data.get("SENDER_NAME", ""))
         self.var_sig_github.set(self.env_data.get("SIGNATURE_GITHUB", ""))
         self.var_sig_linkedin.set(self.env_data.get("SIGNATURE_LINKEDIN", ""))
@@ -3244,6 +3711,7 @@ class OutreachApp:
         self.var_send_min_delay.set(min_d)
         self.var_send_max_delay.set(max_d)
         self.var_followup_days.set(self.env_data.get("FOLLOWUP_DAYS", str(core.DEFAULT_FOLLOWUP_DAYS)))
+        self._sync_provider_ui()
         self._update_settings_resume_hint()
         self._update_settings_limit_hint()
 
@@ -3314,9 +3782,30 @@ class OutreachApp:
         sig_li = normalize_http_url(self.var_sig_linkedin.get()) if self.var_sig_linkedin.get().strip() else ""
         sig_pf = normalize_http_url(self.var_sig_portfolio.get()) if self.var_sig_portfolio.get().strip() else ""
 
+        provider = core.normalize_provider(self.var_provider.get())
+        spec = core.get_provider_spec(provider)
+        smtp_host = spec.default_host
+        smtp_port = spec.default_port
+        smtp_security = spec.default_security
+        if provider == "proton_bridge":
+            smtp_host = self.var_smtp_host.get().strip() or spec.default_host
+            raw_port = self.var_smtp_port.get().strip() or str(spec.default_port)
+            try:
+                smtp_port = int(raw_port)
+            except ValueError as exc:
+                raise ValueError(f"Bridge SMTP port must be a whole number (got {raw_port!r}).") from exc
+            if not (1 <= smtp_port <= 65535):
+                raise ValueError(f"Bridge SMTP port must be between 1 and 65535 (got {smtp_port}).")
+            smtp_security = (self.var_smtp_security.get().strip().lower() or spec.default_security)
+            if smtp_security not in {"starttls", "ssl"}:
+                raise ValueError(f"Bridge security must be 'starttls' or 'ssl' (got {smtp_security!r}).")
+
+        raw_ca = (self.env_data.get("SMTP_CA_CERT") or "").strip()
+        smtp_ca_cert = core.resolve_path(raw_ca, self.base_dir) if raw_ca else None
+
         return core.Config(
             gmail_address=self.var_gmail.get().strip(),
-            gmail_app_password="".join(self.var_app_password.get().split()),
+            gmail_app_password=core.normalize_password(provider, self.var_app_password.get()),
             sender_name=self.var_sender_name.get().strip(),
             resume_path=resume_path,
             daily_limit=daily_limit,
@@ -3326,6 +3815,14 @@ class OutreachApp:
             signature_github=sig_gh,
             signature_linkedin=sig_li,
             signature_portfolio=sig_pf,
+            provider=provider,
+            smtp_host=smtp_host,
+            smtp_port=smtp_port,
+            smtp_security=smtp_security,
+            smtp_ca_cert=smtp_ca_cert,
+            outlook_client_id=self.var_outlook_client_id.get().strip(),
+            outlook_tenant=self.var_outlook_tenant.get().strip() or core.DEFAULT_OUTLOOK_TENANT,
+            outlook_token_path=self.outlook_token_path,
         )
 
     def save_settings(self) -> bool:
@@ -3336,9 +3833,9 @@ class OutreachApp:
             return False
 
         raw_resume = self.var_resume_path.get().strip()
-        data = {
-            "GMAIL_ADDRESS": cfg.gmail_address,
-            "GMAIL_APP_PASSWORD": cfg.gmail_app_password,
+        provider = cfg.provider_key
+        data: dict[str, str] = {
+            "EMAIL_PROVIDER": provider,
             "SENDER_NAME": cfg.sender_name,
             "RESUME_PATH": raw_resume,
             "DEFAULT_ROLE": cfg.default_role,
@@ -3353,23 +3850,44 @@ class OutreachApp:
             "USER_FIELD": self.user_field,
             "ONBOARDING_COMPLETED": "true" if self.onboarding_completed else "false",
         }
+        if provider == "gmail":
+            data["GMAIL_ADDRESS"] = cfg.gmail_address
+            data["GMAIL_APP_PASSWORD"] = cfg.gmail_app_password
+        elif provider == "outlook":
+            data["EMAIL_ADDRESS"] = cfg.gmail_address
+        else:
+            data["EMAIL_ADDRESS"] = cfg.gmail_address
+            data["EMAIL_PASSWORD"] = cfg.gmail_app_password
+            if provider == "proton_bridge":
+                data["SMTP_HOST"] = cfg.effective_smtp_host
+                data["SMTP_PORT"] = str(cfg.effective_smtp_port)
+                data["SMTP_SECURITY"] = cfg.effective_smtp_security
+                if (self.env_data.get("SMTP_CA_CERT") or "").strip():
+                    data["SMTP_CA_CERT"] = self.env_data["SMTP_CA_CERT"].strip()
+
+        if cfg.outlook_client_id or provider == "outlook":
+            data["OUTLOOK_CLIENT_ID"] = cfg.outlook_client_id
+            data["OUTLOOK_TENANT"] = cfg.effective_outlook_tenant
+
         try:
             write_env_file(self.env_path, data)
         except OSError as exc:
             messagebox.showerror("Save Failed", f"Could not write {self.env_path}:\n{exc}", parent=self.root)
             return False
 
-        self.env_data = data
-        for k, v in data.items():
-            os.environ[k] = v
+        self.env_data = read_env_dict(self.env_path)
+        sync_env_to_environ(self.env_data)
+        eff_addr = cfg.effective_email_address
         if not self.var_test_to.get().strip() or self.var_test_to.get().strip() == self._prev_gmail_for_test:
-            self.var_test_to.set(cfg.gmail_address)
-        self._prev_gmail_for_test = cfg.gmail_address
+            self.var_test_to.set(eff_addr)
+        self._prev_gmail_for_test = eff_addr
         self.var_sig_github.set(cfg.signature_github)
         self.var_sig_linkedin.set(cfg.signature_linkedin)
         self.var_sig_portfolio.set(cfg.signature_portfolio)
         self.var_send_min_delay.set(data["MIN_DELAY_SECONDS"])
         self.var_send_max_delay.set(data["MAX_DELAY_SECONDS"])
+        self._sync_provider_ui()
+        self._update_settings_resume_hint()
         self.refresh_all_indicators()
         self.update_live_preview()
         self._set_status(f"Saved settings to {self.env_path.name}", self.theme["success"])
@@ -3418,7 +3936,8 @@ class OutreachApp:
             self.btn_set_open_pdf.set_enabled(False)
             return
         path = core.resolve_path(raw, self.base_dir)
-        data, msg = core.validate_resume(path, required=False)
+        max_bytes = core.get_provider_spec(self.var_provider.get()).max_attachment_bytes
+        data, msg = core.validate_resume(path, required=False, max_bytes=max_bytes)
         self.settings_resume_hint.configure(text=msg, fg=t["success"] if data is not None else t["warn"])
         self.btn_set_open_pdf.set_enabled(path.is_file())
 
@@ -3430,7 +3949,7 @@ class OutreachApp:
             self.settings_limit_hint.configure(text="Enter a positive whole number for Daily cap.", fg=t["danger"])
             return
         if val > 100:
-            self.settings_limit_hint.configure(text="Warning: >100 cold emails/day increases Gmail spam-filter risk.", fg=t["warn"])
+            self.settings_limit_hint.configure(text="Warning: >100 cold emails/day increases spam-filter risk.", fg=t["warn"])
         else:
             self.settings_limit_hint.configure(
                 text="Recommended: 20–40 emails/day with 25–60s random delays. Follow-up badge highlights non-replied sends after N days.",
@@ -4184,21 +4703,15 @@ class OutreachApp:
         followup_due = self._count_followup_due()
         daily_limit = self._safe_daily_limit()
 
-        # Gmail pill
-        addr = self.var_gmail.get().strip()
-        pw = "".join(self.var_app_password.get().split())
-        gmail_ok = (
-            core.is_valid_email(addr)
-            and not core.is_placeholder_email(addr)
-            and addr.lower() != "your.email@gmail.com"
-            and bool(pw)
-            and set(pw.lower()) != {"x"}
-        )
-        if gmail_ok:
-            short = addr if len(addr) <= 22 else f"{addr[:19]}…"
-            self.pill_gmail.configure(text=f"Gmail: {short}", bg=t["success_bg"], fg=t["success"])
+        # Active email provider pill (keeps self.pill_gmail attr name for compatibility)
+        spec = core.get_provider_spec(self.var_provider.get())
+        creds_ok, disp_addr, _ = self._credentials_ready_summary()
+        if creds_ok:
+            short = disp_addr if len(disp_addr) <= 22 else f"{disp_addr[:19]}…"
+            self.pill_gmail.configure(text=f"{spec.pill_prefix}: {short}", bg=t["success_bg"], fg=t["success"])
         else:
-            self.pill_gmail.configure(text="Gmail: Setup needed", bg=t["warn_bg"], fg=t["warn"])
+            needed = "Sign in needed" if spec.key == "outlook" else "Setup needed"
+            self.pill_gmail.configure(text=f"{spec.pill_prefix}: {needed}", bg=t["warn_bg"], fg=t["warn"])
 
         # Resume pill
         raw_res = self.var_resume_path.get().strip()
@@ -4208,9 +4721,11 @@ class OutreachApp:
         else:
             rp = core.resolve_path(raw_res, self.base_dir)
             pdf_exists = rp.is_file()
-            data, _ = core.validate_resume(rp, required=False)
+            data, _ = core.validate_resume(rp, required=False, max_bytes=spec.max_attachment_bytes)
             if data is not None:
                 self.pill_resume.configure(text=f"PDF: {rp.name}", bg=t["success_bg"], fg=t["success"])
+            elif pdf_exists:
+                self.pill_resume.configure(text="PDF over limit", bg=t["warn_bg"], fg=t["warn"])
             else:
                 self.pill_resume.configure(text="PDF missing", bg=t["warn_bg"], fg=t["warn"])
 
@@ -4316,11 +4831,13 @@ class OutreachApp:
         t = self.theme
         name, email, company, role, title = self._selected_preview_recruiter()
         sender_name = self.var_sender_name.get().strip() or "Your Name"
-        gmail = self.var_gmail.get().strip() or "your.email@gmail.com"
+        spec = core.get_provider_spec(self.var_provider.get())
+        _, disp_addr, _ = self._credentials_ready_summary()
+        sender_email = disp_addr or spec.placeholder_email
         greeting = core.get_greeting(override=self._selected_greeting_override())
         subject_tpl, body_tpl = self._get_editor_template()
 
-        self.pv_from_lbl.configure(text=f"{sender_name} <{gmail}>")
+        self.pv_from_lbl.configure(text=f"{sender_name} <{sender_email}>")
         to_suffix = "  (example domain — skipped in live send)" if core.is_placeholder_email(email) else ""
         self.pv_to_lbl.configure(text=f"{name} <{email}>{to_suffix}", fg=t["warn"] if to_suffix else t["text"])
 
@@ -4331,7 +4848,7 @@ class OutreachApp:
             self.pv_att_lbl.configure(text="None configured (set in Settings)", fg=t["warn"])
         else:
             rp = core.resolve_path(raw_res, self.base_dir)
-            data, msg = core.validate_resume(rp, required=False)
+            data, msg = core.validate_resume(rp, required=False, max_bytes=spec.max_attachment_bytes)
             self.pv_att_lbl.configure(text=msg, fg=t["success"] if data is not None else t["warn"])
 
         rng = random.Random(f"{name}|{company}|{self.preview_variant_seed}")
@@ -4471,20 +4988,20 @@ class OutreachApp:
         self.metric_eta[0].configure(text=eta_str)
         self.metric_eta[1].configure(text=f"{mn:g}s – {mx:g}s per gap")
 
+        spec = core.get_provider_spec(self.var_provider.get())
         raw_res = self.var_resume_path.get().strip()
         if not self.var_attach_resume.get():
             self.send_resume_lbl.configure(text="Will send without PDF attachment.", fg=t["text_muted"])
         elif not raw_res:
             self.send_resume_lbl.configure(text="No PDF path set in Settings.", fg=t["warn"])
         else:
-            data, msg = core.validate_resume(core.resolve_path(raw_res, self.base_dir), required=False)
+            data, msg = core.validate_resume(core.resolve_path(raw_res, self.base_dir), required=False, max_bytes=spec.max_attachment_bytes)
             self.send_resume_lbl.configure(text=msg, fg=t["success"] if data is not None else t["warn"])
 
         notes: list[str] = []
-        addr = self.var_gmail.get().strip()
-        pw = "".join(self.var_app_password.get().split())
-        if not addr or not pw or addr.lower() == "your.email@gmail.com" or set(pw.lower()) == {"x"}:
-            notes.append("Configure Gmail & App Password in Settings")
+        creds_ok, _, missing_note = self._credentials_ready_summary()
+        if not creds_ok and missing_note:
+            notes.append(missing_note)
         if remaining <= 0:
             notes.append("Daily send limit reached for today")
         elif self.var_send_scope.get() == "selected" and sel_count == 0:
@@ -4857,6 +5374,11 @@ class OutreachApp:
             self.btn_theme,
         ):
             btn.set_enabled(not busy)
+        if hasattr(self, "btn_outlook_signin"):
+            self.btn_outlook_signin.set_enabled(not busy)
+            self._refresh_outlook_auth_badge()
+        for pbtn in self._provider_buttons.values():
+            pbtn.set_enabled(not busy)
         self.btn_stop_send.set_enabled(busy and sending_batch)
         self.btn_pause_send.set_enabled(busy and sending_batch)
         if not (busy and sending_batch):
@@ -4924,6 +5446,105 @@ class OutreachApp:
             return self.save_template()
         return True
 
+    def start_outlook_signin(self) -> None:
+        if self.is_busy:
+            return
+        cid = self.var_outlook_client_id.get().strip() or core.DEFAULT_OUTLOOK_CLIENT_ID
+        if not core.is_valid_client_id(cid):
+            self.login_status_lbl.configure(
+                text="Paste your Microsoft Entra App Client ID first — click 'How to get one ?' for the 4-step guide.",
+                fg=self.theme["danger"],
+            )
+            if messagebox.askyesno(
+                "Outlook Client ID Needed",
+                "Microsoft requires OAuth 2.0 for Outlook / Hotmail / Microsoft 365.\n\n"
+                "Open the 4-step guide to register a free Microsoft Entra App Client ID?",
+                parent=self.root,
+            ):
+                self.show_outlook_setup_guide()
+            return
+        tenant = self.var_outlook_tenant.get().strip() or core.DEFAULT_OUTLOOK_TENANT
+        if not core.is_valid_tenant(tenant):
+            self.login_status_lbl.configure(text=f"Invalid Outlook tenant: {tenant!r}", fg=self.theme["danger"])
+            return
+
+        self.outlook_cancel_event.clear()
+        self.is_signing_in_outlook = True
+        self._set_busy(True, sending_batch=False)
+        self.login_status_lbl.configure(
+            text="Opening Microsoft sign-in in your browser… complete sign-in there (or click Cancel).",
+            fg=self.theme["text_muted"],
+        )
+        self._set_status("Waiting for Microsoft sign-in in browser…", self.theme["text_secondary"])
+        tok_path = self.outlook_token_path
+
+        def worker() -> None:
+            try:
+                rec = core.run_outlook_oauth_login(
+                    cid,
+                    token_path=tok_path,
+                    tenant=tenant,
+                    timeout_seconds=180,
+                    cancel_event=self.outlook_cancel_event,
+                )
+                self.event_queue.put(
+                    (
+                        "outlook_login_ok",
+                        {
+                            "email": str(rec.get("account_email", "")).strip(),
+                            "display_name": str(rec.get("display_name", "")).strip(),
+                        },
+                    )
+                )
+            except core.EmailAuthError as exc:
+                self.event_queue.put(
+                    (
+                        "outlook_login_err",
+                        {
+                            "msg": str(exc),
+                            "cancelled": self.outlook_cancel_event.is_set(),
+                        },
+                    )
+                )
+            except Exception as exc:
+                self.event_queue.put(
+                    (
+                        "outlook_login_err",
+                        {
+                            "msg": f"{type(exc).__name__}: {exc}",
+                            "cancelled": False,
+                        },
+                    )
+                )
+
+        self.worker_thread = threading.Thread(target=worker, daemon=True)
+        self.worker_thread.start()
+
+    def cancel_outlook_signin(self) -> None:
+        if self.is_signing_in_outlook:
+            self.outlook_cancel_event.set()
+            self.btn_outlook_cancel.set_enabled(False)
+            self.login_status_lbl.configure(text="Cancelling Microsoft sign-in…", fg=self.theme["text_muted"])
+
+    def sign_out_outlook(self) -> None:
+        if self.is_busy:
+            return
+        if not self.outlook_token_path.exists():
+            self._refresh_outlook_auth_badge()
+            return
+        if not messagebox.askyesno(
+            "Sign Out of Outlook",
+            "Remove your locally saved Microsoft OAuth token (.outlook_token.json)?\n"
+            "You can sign back in anytime.",
+            parent=self.root,
+        ):
+            return
+        core.delete_outlook_token(self.outlook_token_path)
+        self._refresh_outlook_auth_badge()
+        self.refresh_all_indicators()
+        self.login_status_lbl.configure(text="Signed out of Outlook (local token removed).", fg=self.theme["text_muted"])
+        self._set_status("Signed out of Outlook.", self.theme["text_secondary"])
+
     def verify_gmail_login(self) -> None:
         if self.is_busy:
             return
@@ -4934,28 +5555,23 @@ class OutreachApp:
             self.login_status_lbl.configure(text=str(exc), fg=self.theme["danger"])
             return
 
-        self.login_status_lbl.configure(text="Testing SMTP login to smtp.gmail.com…", fg=self.theme["text_muted"])
+        spec = cfg.provider_spec
+        if spec.transport == "outlook_graph":
+            testing_msg = "Testing Microsoft Graph connection…"
+        else:
+            testing_msg = f"Testing {spec.label} ({cfg.effective_smtp_host}:{cfg.effective_smtp_port})…"
+        self.login_status_lbl.configure(text=testing_msg, fg=self.theme["text_muted"])
         self._set_busy(True, sending_batch=False)
 
         def worker() -> None:
             try:
-                with core.GmailSender(cfg.gmail_address, cfg.gmail_app_password):
-                    pass
-                self.event_queue.put(("login_ok", {"email": cfg.gmail_address}))
-            except smtplib.SMTPAuthenticationError as exc:
-                self.event_queue.put(
-                    (
-                        "login_err",
-                        {
-                            "msg": (
-                                f"Login rejected ({exc.smtp_code}). Turn on 2-Step Verification and use a "
-                                "16-character App Password (not your regular Gmail password)."
-                            )
-                        },
-                    )
-                )
+                with core.create_sender(cfg) as sender:
+                    verified_email = sender.verify()
+                self.event_queue.put(("login_ok", {"email": verified_email or cfg.effective_email_address, "provider": spec.label}))
+            except core.AUTH_ERRORS as exc:
+                self.event_queue.put(("login_err", {"msg": core.format_auth_error(spec.key, exc), "provider": spec.label}))
             except Exception as exc:
-                self.event_queue.put(("login_err", {"msg": f"Connection failed: {type(exc).__name__}: {exc}"}))
+                self.event_queue.put(("login_err", {"msg": f"Connection failed: {type(exc).__name__}: {exc}", "provider": spec.label}))
 
         self.worker_thread = threading.Thread(target=worker, daemon=True)
         self.worker_thread.start()
@@ -4968,12 +5584,14 @@ class OutreachApp:
         try:
             cfg = self._current_config(use_send_delays=True)
             core.require_credentials(cfg)
-            test_to = (self.var_test_to.get().strip() or cfg.gmail_address).strip()
+            sender_addr = cfg.effective_email_address
+            test_to = (self.var_test_to.get().strip() or sender_addr).strip()
             if not core.is_valid_email(test_to):
                 raise ValueError(f"Enter a valid 'Test to' email address (got {test_to!r}).")
             resume_bytes, resume_status = core.validate_resume(
                 cfg.resume_path,
                 required=(cfg.resume_path is not None and self.var_attach_resume.get()),
+                max_bytes=cfg.max_attachment_bytes,
             )
             subject_tpl, body_tpl = self._get_editor_template()
             rec_pair, rec_label, fdr_pair, fdr_label = self._resolve_batch_templates(subject_tpl, body_tpl)
@@ -4998,9 +5616,10 @@ class OutreachApp:
             messagebox.showerror("Cannot Send Test Email", str(exc), parent=self.root)
             return
 
+        spec = cfg.provider_spec
         test_subject = f"[TEST] {subj}"
         msg = core.build_message(
-            gmail_address=cfg.gmail_address,
+            gmail_address=sender_addr,
             sender_name=cfg.sender_name,
             recipient_email=test_to,
             subject=test_subject,
@@ -5012,16 +5631,16 @@ class OutreachApp:
         self._set_busy(True, sending_batch=False)
         self.progress_bar.configure(mode="indeterminate")
         self.progress_bar.start(12)
-        self._set_progress(None, f"Sending test email to {test_to}…")
-        self.append_log(f"[TEST] Sending to {test_to} | Template: {used_tpl_label} | Subject: {test_subject} | Attach: {resume_status}", "info")
+        self._set_progress(None, f"Sending test email via {spec.pill_prefix} to {test_to}…")
+        self.append_log(f"[TEST] Sending via {spec.label} to {test_to} | Template: {used_tpl_label} | Subject: {test_subject} | Attach: {resume_status}", "info")
 
         def worker() -> None:
             try:
-                with core.GmailSender(cfg.gmail_address, cfg.gmail_app_password) as sender:
+                with core.create_sender(cfg) as sender:
                     sender.send(msg)
                 self.event_queue.put(("test_done", {"ok": True, "to": test_to}))
-            except smtplib.SMTPAuthenticationError as exc:
-                self.event_queue.put(("test_done", {"ok": False, "err": f"Gmail auth failed ({exc.smtp_code}). Check your 16-char App Password in Settings."}))
+            except core.AUTH_ERRORS as exc:
+                self.event_queue.put(("test_done", {"ok": False, "err": core.format_auth_error(spec.key, exc)}))
             except Exception as exc:
                 self.event_queue.put(("test_done", {"ok": False, "err": f"{type(exc).__name__}: {exc}"}))
 
@@ -5041,6 +5660,7 @@ class OutreachApp:
             resume_bytes, resume_status = core.validate_resume(
                 cfg.resume_path,
                 required=(cfg.resume_path is not None and self.var_attach_resume.get()),
+                max_bytes=cfg.max_attachment_bytes,
             )
             subject_tpl, body_tpl = self._get_editor_template()
             if not subject_tpl or not body_tpl.strip():
@@ -5121,7 +5741,9 @@ class OutreachApp:
             or (fdr_pair is not None and ("[[" in fdr_pair[0] or "[[" in fdr_pair[1]))
         )
 
-        sender_disp = f"{cfg.sender_name} <{cfg.gmail_address}>" if cfg.sender_name else cfg.gmail_address
+        spec = cfg.provider_spec
+        sender_addr = cfg.effective_email_address
+        sender_disp = f"{cfg.sender_name} <{sender_addr}> ({spec.pill_prefix})" if cfg.sender_name else f"{sender_addr} ({spec.pill_prefix})"
         if auto_active:
             f_cnt = sum(1 for lbl in item_templates if lbl == fdr_label)
             r_cnt = len(item_templates) - f_cnt
@@ -5162,9 +5784,9 @@ class OutreachApp:
         self.progress_bar.stop()
         self.progress_bar.configure(mode="determinate")
         total_batch = len(locked_items)
-        self._set_progress(0, f"Connecting to Gmail… (0 / {total_batch})", maximum=total_batch)
+        self._set_progress(0, f"Connecting to {spec.label}… (0 / {total_batch})", maximum=total_batch)
         mode_note = "selected rows" if self.var_send_scope.get() == "selected" else "all ready"
-        self.append_log(f"--- Starting batch of {total_batch} email(s) [{mode_note} | template: {tpl_label}] ({len(skipped)} skipped) ---", "info")
+        self.append_log(f"--- Starting batch of {total_batch} email(s) via {spec.label} [{mode_note} | template: {tpl_label}] ({len(skipped)} skipped) ---", "info")
 
         def wait_if_paused(done_count: int, sent_so_far: int) -> bool:
             """Block while paused; returns True if stop was requested."""
@@ -5185,7 +5807,7 @@ class OutreachApp:
             stopped = False
             lock_warned = False
             try:
-                with core.GmailSender(cfg.gmail_address, cfg.gmail_app_password) as sender:
+                with core.create_sender(cfg) as sender:
                     for i, (rec, subj, body) in enumerate(locked_items, start=1):
                         if wait_if_paused(i - 1, sent_count):
                             stopped = True
@@ -5198,7 +5820,7 @@ class OutreachApp:
 
                         try:
                             msg = core.build_message(
-                                gmail_address=cfg.gmail_address,
+                                gmail_address=sender_addr,
                                 sender_name=cfg.sender_name,
                                 recipient_email=rec.email,
                                 subject=subj,
@@ -5207,8 +5829,8 @@ class OutreachApp:
                                 resume_filename=resume_filename,
                             )
                             sender.send(msg)
-                        except smtplib.SMTPAuthenticationError as exc:
-                            self.event_queue.put(("log", {"text": f"[ERR] Gmail auth failed ({exc.smtp_code}). Stopping batch.", "tag": "err"}))
+                        except core.AUTH_ERRORS as exc:
+                            self.event_queue.put(("log", {"text": f"[ERR] {core.format_auth_error(spec.key, exc)} Stopping batch.", "tag": "err"}))
                             failed_count += 1
                             break
                         except Exception as exc:
@@ -5273,8 +5895,8 @@ class OutreachApp:
                                     self.event_queue.put(("progress", {"value": i, "text": f"Waiting {secs_left}s before email {i + 1}/{total_batch} ({sent_count} sent)…"}))
                             if stopped:
                                 break
-            except smtplib.SMTPAuthenticationError as exc:
-                self.event_queue.put(("log", {"text": f"[ERR] Gmail login failed ({exc.smtp_code}). Check your App Password in Settings.", "tag": "err"}))
+            except core.AUTH_ERRORS as exc:
+                self.event_queue.put(("log", {"text": f"[ERR] {core.format_auth_error(spec.key, exc)}", "tag": "err"}))
             except Exception as exc:
                 self.event_queue.put(("log", {"text": f"[ERR] Connection error: {type(exc).__name__}: {exc}", "tag": "err"}))
             finally:
@@ -5356,12 +5978,45 @@ class OutreachApp:
                         messagebox.showerror("Test Send Failed", payload["err"], parent=self.root)
                 elif kind == "login_ok":
                     self._set_busy(False)
-                    self.login_status_lbl.configure(text=f"✓ Connected successfully as {payload['email']}", fg=self.theme["success"])
-                    self._set_status("Gmail SMTP login verified!", self.theme["success"])
+                    prov_lbl = payload.get("provider") or core.get_provider_spec(self.var_provider.get()).label
+                    self.login_status_lbl.configure(text=f"✓ Connected to {prov_lbl} as {payload['email']}", fg=self.theme["success"])
+                    self._set_status(f"{prov_lbl} connection verified!", self.theme["success"])
+                    if core.normalize_provider(self.var_provider.get()) == "outlook" and payload.get("email"):
+                        if not self.var_gmail.get().strip():
+                            self.var_gmail.set(payload["email"])
+                        self._refresh_outlook_auth_badge()
+                        self.refresh_all_indicators()
                 elif kind == "login_err":
                     self._set_busy(False)
+                    prov_lbl = payload.get("provider") or core.get_provider_spec(self.var_provider.get()).label
                     self.login_status_lbl.configure(text=f"✗ {payload['msg']}", fg=self.theme["danger"])
-                    self._set_status("Gmail login failed — see Settings.", self.theme["danger"])
+                    self._set_status(f"{prov_lbl} login failed — see Settings.", self.theme["danger"])
+                elif kind == "outlook_login_ok":
+                    self.is_signing_in_outlook = False
+                    self._set_busy(False)
+                    signed_email = payload.get("email", "")
+                    signed_name = payload.get("display_name", "")
+                    if signed_email and (not self.var_gmail.get().strip() or core.is_placeholder_sender_email(self.var_gmail.get())):
+                        self.var_gmail.set(signed_email)
+                    if signed_name and not self.var_sender_name.get().strip():
+                        self.var_sender_name.set(signed_name)
+                    if self.var_provider.get() != "outlook":
+                        self.var_provider.set("outlook")
+                    self._sync_provider_ui()
+                    self.save_settings()
+                    who = signed_email or "Microsoft account"
+                    self.login_status_lbl.configure(text=f"✓ Signed in to Outlook as {who} (saved locally).", fg=self.theme["success"])
+                    self._set_status(f"Signed in to Outlook as {who}!", self.theme["success"])
+                elif kind == "outlook_login_err":
+                    self.is_signing_in_outlook = False
+                    self._set_busy(False)
+                    self._refresh_outlook_auth_badge()
+                    if payload.get("cancelled"):
+                        self.login_status_lbl.configure(text="Microsoft sign-in cancelled.", fg=self.theme["text_muted"])
+                        self._set_status("Microsoft sign-in cancelled.", self.theme["text_secondary"])
+                    else:
+                        self.login_status_lbl.configure(text=f"✗ Outlook sign-in failed: {payload['msg']}", fg=self.theme["danger"])
+                        self._set_status("Outlook sign-in failed — see Settings.", self.theme["danger"])
         except queue.Empty:
             pass
         finally:
@@ -5382,6 +6037,7 @@ class OutreachApp:
                 return
             if ans is True and not self.save_template():
                 return
+        self.outlook_cancel_event.set()
         self._destroyed = True
         self._cancel_timers()
         self.root.destroy()

@@ -1,5 +1,6 @@
 # Secrets & local tracking
 .env
+.outlook_token.json
 recruiters.csv
 sent_log.csv
 *.tmp

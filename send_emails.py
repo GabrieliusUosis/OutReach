@@ -1,11 +1,13 @@
-"""Automated personalized recruiter outreach script via Gmail SMTP.
+"""Automated personalized recruiter outreach script via Gmail, Outlook, or Proton Mail.
 
 Features:
 - Uses only the Python standard library (no pip install required).
+- Supports Gmail (SMTP SSL), Outlook / Hotmail / Microsoft 365 (OAuth 2.0 PKCE + Graph),
+  Proton Mail Bridge (local STARTTLS), and Proton Mail SMTP Submission (custom domain token).
 - Loads credentials and defaults from a local .env file.
 - Reads recipients from a CSV file (handles Excel UTF-8 BOM & flexible headers).
-- Personalizes plain-text Subject and Body with {greeting}, {name}, {company},
-  {role}, and {sender_name}.
+- Personalizes Subject and Body with {greeting}, {first_name}, {name}, {company},
+  {title}, {role}, {sender_name}, and {signature}.
 - Attaches a PDF resume (configurable path, or skipped with --no-attachment).
 - Auto-selects time-of-day greeting (Good morning / afternoon / evening).
 - Safe modes: --dry-run (default), --test (email yourself), --send (live).
@@ -33,6 +35,35 @@ from email.message import EmailMessage
 from email.utils import formataddr, formatdate
 from pathlib import Path
 from typing import Iterable
+
+from mail_providers import (  # noqa: E402
+    AUTH_ERRORS,
+    DEFAULT_OUTLOOK_CLIENT_ID,
+    DEFAULT_OUTLOOK_TENANT,
+    DEFAULT_OUTLOOK_TOKEN_FILE,
+    DEFAULT_PROVIDER,
+    OUTLOOK_MAX_ATTACHMENT_BYTES,
+    OUTLOOK_SETUP_GUIDE_TEXT,
+    PROVIDERS,
+    PROVIDER_KEYS,
+    PROVIDER_MAP,
+    EmailAuthError,
+    OutlookGraphSender,
+    ProviderSpec,
+    SMTPSender,
+    delete_outlook_token,
+    detect_provider_from_email,
+    format_auth_error,
+    get_outlook_token_status,
+    get_provider_spec,
+    is_placeholder_secret,
+    is_placeholder_sender_email,
+    is_valid_client_id,
+    is_valid_tenant,
+    normalize_password,
+    normalize_provider,
+    run_outlook_oauth_login,
+)
 
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465
@@ -149,6 +180,62 @@ class Config:
     signature_github: str = ""
     signature_linkedin: str = ""
     signature_portfolio: str = ""
+    provider: str = DEFAULT_PROVIDER
+    smtp_host: str = ""
+    smtp_port: int = 0
+    smtp_security: str = ""
+    smtp_username: str = ""
+    smtp_ca_cert: Path | None = None
+    outlook_client_id: str = ""
+    outlook_tenant: str = DEFAULT_OUTLOOK_TENANT
+    outlook_token_path: Path | None = None
+
+    @property
+    def provider_key(self) -> str:
+        return normalize_provider(self.provider)
+
+    @property
+    def provider_spec(self) -> ProviderSpec:
+        return get_provider_spec(self.provider)
+
+    @property
+    def effective_smtp_host(self) -> str:
+        return (self.smtp_host or "").strip() or self.provider_spec.default_host
+
+    @property
+    def effective_smtp_port(self) -> int:
+        return int(self.smtp_port) if self.smtp_port else self.provider_spec.default_port
+
+    @property
+    def effective_smtp_security(self) -> str:
+        return (self.smtp_security or "").strip().lower() or self.provider_spec.default_security
+
+    @property
+    def effective_outlook_client_id(self) -> str:
+        return (self.outlook_client_id or "").strip() or DEFAULT_OUTLOOK_CLIENT_ID
+
+    @property
+    def effective_outlook_tenant(self) -> str:
+        return (self.outlook_tenant or "").strip() or DEFAULT_OUTLOOK_TENANT
+
+    @property
+    def effective_outlook_token_path(self) -> Path:
+        return self.outlook_token_path if self.outlook_token_path is not None else Path(DEFAULT_OUTLOOK_TOKEN_FILE)
+
+    @property
+    def effective_email_address(self) -> str:
+        addr = (self.gmail_address or "").strip()
+        if addr:
+            return addr
+        if self.provider_key == "outlook":
+            st = get_outlook_token_status(self.effective_outlook_token_path, self.effective_outlook_client_id)
+            if st["email"]:
+                return str(st["email"])
+        return ""
+
+    @property
+    def max_attachment_bytes(self) -> int:
+        return self.provider_spec.max_attachment_bytes
 
     @property
     def signature(self) -> str:
@@ -796,7 +883,12 @@ def classify_rows(
     return pending, skipped
 
 
-def validate_resume(resume_path: Path | None, *, required: bool) -> tuple[bytes | None, str]:
+def validate_resume(
+    resume_path: Path | None,
+    *,
+    required: bool,
+    max_bytes: int = MAX_ATTACHMENT_BYTES,
+) -> tuple[bytes | None, str]:
     """Read and validate the PDF attachment. Returns (bytes_or_none, status_message)."""
     if resume_path is None:
         return None, "None (--no-attachment)"
@@ -823,9 +915,11 @@ def validate_resume(resume_path: Path | None, *, required: bool) -> tuple[bytes 
             raise ValueError(msg)
         return None, f"[WARN] {msg}"
 
-    if size > MAX_ATTACHMENT_BYTES:
+    if size > max_bytes:
         mb = size / (1024 * 1024)
-        msg = f"Resume file is {mb:.1f} MB (limit is {MAX_ATTACHMENT_BYTES // (1024 * 1024)} MB)"
+        limit_mb = max_bytes / (1024 * 1024)
+        limit_str = f"{limit_mb:g}"
+        msg = f"Resume file is {mb:.1f} MB (limit is {limit_str} MB)"
         if required:
             raise ValueError(msg)
         return None, f"[WARN] {msg}"
@@ -877,73 +971,46 @@ def build_message(
     return msg
 
 
-class GmailSender:
-    """Thin SMTP_SSL wrapper with automatic reconnect if idle delay drops the socket."""
+class GmailSender(SMTPSender):
+    """Backwards-compatible Gmail SMTP_SSL wrapper (smtp.gmail.com:465)."""
 
     def __init__(self, gmail_address: str, app_password: str) -> None:
         self.gmail_address = gmail_address
         self.app_password = app_password
-        self._smtp: smtplib.SMTP_SSL | None = None
-
-    def connect(self) -> None:
-        self.close()
-        context = ssl.create_default_context()
-        smtp = smtplib.SMTP_SSL(
-            SMTP_HOST,
-            SMTP_PORT,
+        super().__init__(
+            email_address=gmail_address,
+            password=app_password,
+            host=SMTP_HOST,
+            port=SMTP_PORT,
+            security="ssl",
             timeout=SMTP_TIMEOUT_SECONDS,
-            context=context,
+            provider="gmail",
         )
-        try:
-            smtp.login(self.gmail_address, self.app_password)
-        except Exception:
-            try:
-                smtp.quit()
-            except Exception:
-                pass
-            raise
-        self._smtp = smtp
 
-    def _ensure_connected(self) -> smtplib.SMTP_SSL:
-        if self._smtp is None:
-            self.connect()
-        else:
-            try:
-                code, _ = self._smtp.noop()
-                if code != 250:
-                    self.connect()
-            except smtplib.SMTPException:
-                self.connect()
-        assert self._smtp is not None
-        return self._smtp
 
-    def send(self, msg: EmailMessage) -> None:
-        smtp = self._ensure_connected()
-        try:
-            smtp.send_message(msg)
-        except smtplib.SMTPServerDisconnected:
-            smtp = self.connect_and_get()
-            smtp.send_message(msg)
-
-    def connect_and_get(self) -> smtplib.SMTP_SSL:
-        self.connect()
-        assert self._smtp is not None
-        return self._smtp
-
-    def close(self) -> None:
-        if self._smtp is not None:
-            try:
-                self._smtp.quit()
-            except Exception:
-                pass
-            self._smtp = None
-
-    def __enter__(self) -> "GmailSender":
-        self.connect()
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.close()
+def create_sender(config: Config) -> SMTPSender | OutlookGraphSender:
+    """Create the right email sender for the configured provider."""
+    spec = config.provider_spec
+    if spec.transport == "outlook_graph":
+        return OutlookGraphSender(
+            client_id=config.effective_outlook_client_id,
+            token_path=config.effective_outlook_token_path,
+            tenant=config.effective_outlook_tenant,
+            email_address=config.effective_email_address,
+            timeout=SMTP_TIMEOUT_SECONDS,
+        )
+    return SMTPSender(
+        email_address=config.gmail_address,
+        password=config.gmail_app_password,
+        host=config.effective_smtp_host,
+        port=config.effective_smtp_port,
+        security=config.effective_smtp_security,
+        timeout=SMTP_TIMEOUT_SECONDS,
+        provider=spec.key,
+        username=config.smtp_username or config.gmail_address,
+        ca_cert=config.smtp_ca_cert,
+        allow_loopback_self_signed=spec.allow_loopback_self_signed,
+    )
 
 
 def format_duration(seconds: float) -> str:
@@ -967,42 +1034,115 @@ def print_skipped(skipped: Iterable[tuple[int, str, str]]) -> None:
 
 
 def require_credentials(config: Config) -> None:
+    spec = config.provider_spec
     problems: list[str] = []
+
+    if spec.transport == "outlook_graph":
+        cid = config.effective_outlook_client_id
+        if not cid:
+            problems.append("OUTLOOK_CLIENT_ID is missing (register a free Microsoft Entra public-client app).")
+        elif is_placeholder_secret(cid):
+            problems.append("OUTLOOK_CLIENT_ID is still set to the placeholder value.")
+        elif not is_valid_client_id(cid):
+            problems.append("OUTLOOK_CLIENT_ID looks invalid (check for extra spaces or invalid characters).")
+
+        if not is_valid_tenant(config.effective_outlook_tenant):
+            problems.append(f"OUTLOOK_TENANT is invalid ({config.effective_outlook_tenant!r}).")
+
+        typed_email = (config.gmail_address or "").strip()
+        if typed_email:
+            if not is_valid_email(typed_email):
+                problems.append("Outlook email address is invalid.")
+            elif is_placeholder_email(typed_email) or is_placeholder_sender_email(typed_email):
+                problems.append("Outlook email address is still set to the placeholder address.")
+
+        if not problems:
+            st = get_outlook_token_status(config.effective_outlook_token_path, cid)
+            if st["client_mismatch"]:
+                problems.append("Outlook Client ID changed — click 'Sign in with Microsoft' (or run --outlook-login) again.")
+            elif not st["connected"]:
+                problems.append("Not signed in to Outlook yet — click 'Sign in with Microsoft' in Settings (or run --outlook-login).")
+
+        if problems:
+            joined = "\n  - ".join(problems)
+            raise ValueError(f"Outlook credentials are not ready:\n  - {joined}")
+        return
+
+    addr_key = "GMAIL_ADDRESS" if spec.key == "gmail" else "EMAIL_ADDRESS"
+    pw_key = "GMAIL_APP_PASSWORD" if spec.key == "gmail" else "EMAIL_PASSWORD"
+
     if not config.gmail_address or not is_valid_email(config.gmail_address):
-        problems.append("GMAIL_ADDRESS is missing or invalid.")
-    elif is_placeholder_email(config.gmail_address) or config.gmail_address.lower() == "your.email@gmail.com":
-        problems.append("GMAIL_ADDRESS is still set to the placeholder address.")
+        problems.append(f"{addr_key} is missing or invalid.")
+    elif is_placeholder_email(config.gmail_address) or is_placeholder_sender_email(config.gmail_address):
+        problems.append(f"{addr_key} is still set to the placeholder address.")
+
     if not config.gmail_app_password:
-        problems.append("GMAIL_APP_PASSWORD is missing.")
-    elif config.gmail_app_password.lower() in {"xxxxxxxxxxxxxxxx", "your-16-char-app-password"} or set(
-        config.gmail_app_password.lower()
-    ) == {"x"}:
-        problems.append("GMAIL_APP_PASSWORD is still set to the placeholder value.")
+        problems.append(f"{pw_key} ({spec.password_short_label}) is missing.")
+    elif is_placeholder_secret(config.gmail_app_password):
+        problems.append(f"{pw_key} is still set to the placeholder value.")
+
+    if not config.effective_smtp_host:
+        problems.append("SMTP_HOST is missing.")
+    if not (1 <= config.effective_smtp_port <= 65535):
+        problems.append(f"SMTP_PORT must be between 1 and 65535 (got {config.effective_smtp_port}).")
+    if config.effective_smtp_security not in {"ssl", "starttls"}:
+        problems.append(f"SMTP_SECURITY must be 'ssl' or 'starttls' (got {config.effective_smtp_security!r}).")
 
     if problems:
         joined = "\n  - ".join(problems)
-        raise ValueError(
-            f"Gmail credentials are not configured in .env:\n  - {joined}\n"
-            "Copy .env.example to .env and fill in your Gmail address and 16-character App Password."
+        if spec.key == "gmail":
+            tip = "Copy .env.example to .env and fill in your Gmail address and 16-character App Password."
+        elif spec.key == "proton_bridge":
+            tip = "Open Proton Mail Bridge (paid plan required) and enter your Proton email + Bridge password."
+        else:
+            tip = "Enter your custom-domain Proton email and SMTP token from Proton Settings → IMAP/SMTP → SMTP tokens."
+        raise ValueError(f"{spec.label} credentials are not configured in .env:\n  - {joined}\n{tip}")
+
+
+def print_auth_help(err: Exception, provider: str = DEFAULT_PROVIDER) -> None:
+    spec = get_provider_spec(provider)
+    print(f"\n[ERR] {spec.label} login failed: {err}", file=sys.stderr)
+    if spec.key == "gmail":
+        print(
+            "\nTroubleshooting:\n"
+            "  1. Make sure 2-Step Verification is turned ON for your Google account.\n"
+            "  2. Generate an App Password at https://myaccount.google.com/apppasswords\n"
+            "     (do NOT use your normal Gmail password).\n"
+            "  3. Put the 16-character App Password in .env under GMAIL_APP_PASSWORD.\n"
+            "  4. Double-check GMAIL_ADDRESS has no typos.",
+            file=sys.stderr,
         )
-
-
-def print_auth_help(err: Exception) -> None:
-    print(f"\n[ERR] Gmail login failed: {err}", file=sys.stderr)
-    print(
-        "\nTroubleshooting:\n"
-        "  1. Make sure 2-Step Verification is turned ON for your Google account.\n"
-        "  2. Generate an App Password at https://myaccount.google.com/apppasswords\n"
-        "     (do NOT use your normal Gmail password).\n"
-        "  3. Put the 16-character App Password in .env under GMAIL_APP_PASSWORD.\n"
-        "  4. Double-check GMAIL_ADDRESS has no typos.",
-        file=sys.stderr,
-    )
+    elif spec.key == "proton_bridge":
+        print(
+            "\nTroubleshooting:\n"
+            "  1. Proton Mail Bridge requires a paid Proton Mail plan and must be running locally.\n"
+            "  2. Open Proton Mail Bridge → Mailbox details and copy the Bridge-generated password\n"
+            "     (do NOT use your normal Proton login password).\n"
+            "  3. Verify SMTP_HOST=127.0.0.1 and SMTP_PORT=1025 match Bridge's settings.",
+            file=sys.stderr,
+        )
+    elif spec.key == "proton_smtp":
+        print(
+            "\nTroubleshooting:\n"
+            "  1. Proton SMTP Submission requires a paid plan with a custom domain address.\n"
+            "  2. Generate an SMTP token under Proton Settings → All settings → IMAP/SMTP → SMTP tokens.\n"
+            "  3. Check EMAIL_ADDRESS matches the custom-domain address tied to that token.",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            "\nTroubleshooting:\n"
+            "  1. Make sure OUTLOOK_CLIENT_ID in .env is a valid Microsoft Entra public-client App ID\n"
+            "     with redirect URI http://localhost (Mobile and desktop applications).\n"
+            "  2. Re-authenticate with: python send_emails.py --outlook-login\n"
+            "  3. If your university/work org requires admin approval, try a personal Outlook, Gmail, or Proton account.",
+            file=sys.stderr,
+        )
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Send personalized recruiter outreach emails via Gmail SMTP.",
+        description="Send personalized recruiter outreach emails via Gmail, Outlook (OAuth2), or Proton Mail.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
 
@@ -1021,6 +1161,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--send",
         action="store_true",
         help="Send live emails to pending recruiters.",
+    )
+    mode.add_argument(
+        "--outlook-login",
+        action="store_true",
+        help="Sign in to Outlook / Hotmail / Microsoft 365 via browser OAuth2 (saves token locally).",
+    )
+    mode.add_argument(
+        "--outlook-logout",
+        action="store_true",
+        help="Delete the locally cached Outlook OAuth2 token (.outlook_token.json).",
     )
 
     parser.add_argument("--csv", default=DEFAULT_CSV, help="Path to recruiters CSV file.")
@@ -1080,7 +1230,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--test-to",
         default=None,
-        help="Recipient for --test mode (defaults to your own GMAIL_ADDRESS).",
+        help="Recipient for --test mode (defaults to your configured sender email).",
     )
     parser.add_argument(
         "--test-row",
@@ -1105,9 +1255,31 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
     env_path = resolve_path(args.env, base_dir)
     load_env_file(env_path)
 
-    gmail_address = os.environ.get("GMAIL_ADDRESS", "").strip()
-    # Gmail displays App Passwords in 4-char groups with spaces; strip all whitespace.
-    gmail_app_password = "".join(os.environ.get("GMAIL_APP_PASSWORD", "").split())
+    provider = normalize_provider(os.environ.get("EMAIL_PROVIDER", DEFAULT_PROVIDER))
+    spec = get_provider_spec(provider)
+
+    raw_email = os.environ.get("EMAIL_ADDRESS", "").strip()
+    if not raw_email:
+        raw_email = os.environ.get("GMAIL_ADDRESS", "").strip()
+
+    raw_pw = os.environ.get("EMAIL_PASSWORD", "")
+    if not raw_pw.strip():
+        raw_pw = os.environ.get("GMAIL_APP_PASSWORD", "")
+    email_password = normalize_password(provider, raw_pw)
+
+    smtp_host = os.environ.get("SMTP_HOST", "").strip()
+    raw_port = os.environ.get("SMTP_PORT", "").strip()
+    smtp_port = parse_int_env("SMTP_PORT", spec.default_port) if raw_port else spec.default_port
+    smtp_security = os.environ.get("SMTP_SECURITY", "").strip().lower() or spec.default_security
+    smtp_username = os.environ.get("SMTP_USERNAME", "").strip()
+    raw_ca = os.environ.get("SMTP_CA_CERT", "").strip()
+    smtp_ca_cert = resolve_path(raw_ca, env_path.parent) if raw_ca else None
+
+    outlook_client_id = os.environ.get("OUTLOOK_CLIENT_ID", "").strip()
+    outlook_tenant = os.environ.get("OUTLOOK_TENANT", "").strip() or DEFAULT_OUTLOOK_TENANT
+    raw_tok = os.environ.get("OUTLOOK_TOKEN_PATH", "").strip()
+    outlook_token_path = resolve_path(raw_tok, env_path.parent) if raw_tok else (env_path.parent / DEFAULT_OUTLOOK_TOKEN_FILE)
+
     sender_name = os.environ.get("SENDER_NAME", "").strip()
     default_role = os.environ.get("DEFAULT_ROLE", "").strip() or DEFAULT_ROLE_FALLBACK
 
@@ -1143,8 +1315,8 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
         raise ValueError(f"max-delay ({max_delay}) cannot be less than min-delay ({min_delay}).")
 
     return Config(
-        gmail_address=gmail_address,
-        gmail_app_password=gmail_app_password,
+        gmail_address=raw_email,
+        gmail_app_password=email_password,
         sender_name=sender_name,
         resume_path=resume_path,
         daily_limit=daily_limit,
@@ -1154,6 +1326,15 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
         signature_github=os.environ.get("SIGNATURE_GITHUB", "").strip(),
         signature_linkedin=os.environ.get("SIGNATURE_LINKEDIN", "").strip(),
         signature_portfolio=os.environ.get("SIGNATURE_PORTFOLIO", "").strip(),
+        provider=provider,
+        smtp_host=smtp_host or spec.default_host,
+        smtp_port=smtp_port,
+        smtp_security=smtp_security,
+        smtp_username=smtp_username,
+        smtp_ca_cert=smtp_ca_cert,
+        outlook_client_id=outlook_client_id,
+        outlook_tenant=outlook_tenant,
+        outlook_token_path=outlook_token_path,
     )
 
 
@@ -1161,9 +1342,38 @@ def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     mode = "send" if args.send else ("test" if args.test else "dry-run")
     base_dir = Path.cwd()
+    active_provider = DEFAULT_PROVIDER
 
     try:
         config = build_config(args, base_dir)
+        active_provider = config.provider_key
+
+        if args.outlook_logout:
+            removed = delete_outlook_token(config.effective_outlook_token_path)
+            if removed:
+                print(f"[OK] Removed local Outlook token: {config.effective_outlook_token_path}")
+            else:
+                print(f"[INFO] No saved Outlook token found at {config.effective_outlook_token_path}")
+            return 0
+
+        if args.outlook_login:
+            cid = config.effective_outlook_client_id
+            if not is_valid_client_id(cid):
+                raise ValueError(
+                    "Set OUTLOOK_CLIENT_ID in .env first.\n\n" + OUTLOOK_SETUP_GUIDE_TEXT.strip()
+                )
+            print("Opening Microsoft sign-in in your default browser…")
+            record = run_outlook_oauth_login(
+                cid,
+                token_path=config.effective_outlook_token_path,
+                tenant=config.effective_outlook_tenant,
+                on_auth_url=lambda u: print(f"If your browser didn't open, visit:\n  {u}\n"),
+            )
+            signed_email = record.get("account_email") or "(connected account)"
+            print(f"[OK] Signed in to Outlook as {signed_email}")
+            print(f"     Token saved locally to {config.effective_outlook_token_path}")
+            return 0
+
         csv_path = resolve_path(args.csv, base_dir)
         template_path = resolve_path(args.template, base_dir)
         log_path = resolve_path(args.log, base_dir)
@@ -1206,6 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
             resume_bytes, resume_status = validate_resume(
                 config.resume_path,
                 required=(mode in ("test", "send") and config.resume_path is not None),
+                max_bytes=config.max_attachment_bytes,
             )
 
         remaining_today = max(0, config.daily_limit - sent_today)
@@ -1242,15 +1453,17 @@ def main(argv: list[str] | None = None) -> int:
             print("=" * 68)
             print("DRY-RUN PREVIEW (no emails will be sent)")
             print("=" * 68)
+            sender_addr = config.effective_email_address or "sender email not set"
             print(f"CSV file:      {csv_path}")
             print(f"Template:      {template_path}")
-            print(f"Sender:        {config.sender_name or '(SENDER_NAME not set)'} <{config.gmail_address or 'GMAIL_ADDRESS not set'}>")
+            print(f"Provider:      {config.provider_spec.label}")
+            print(f"Sender:        {config.sender_name or '(SENDER_NAME not set)'} <{sender_addr}>")
             print(f"Attachment:    {resume_status}")
             print(f"Greeting now:  {preview_greeting!r}")
             print(f"Sent today:    {sent_today} / {config.daily_limit} (remaining: {remaining_today})")
             print(f"Delay range:   {config.min_delay:g}s - {config.max_delay:g}s between emails")
             if config.daily_limit > 100:
-                print("[WARN] Daily limit > 100 can increase Gmail spam-filter risk for cold outreach.")
+                print("[WARN] Daily limit > 100 can increase spam-filter risk for cold outreach.")
 
             print_skipped(skipped)
 
@@ -1303,7 +1516,8 @@ def main(argv: list[str] | None = None) -> int:
         # --- TEST MODE ---
         if mode == "test":
             require_credentials(config)
-            test_to = (args.test_to or config.gmail_address).strip()
+            sender_addr = config.effective_email_address
+            test_to = (args.test_to or sender_addr).strip()
             if not is_valid_email(test_to):
                 raise ValueError(f"Invalid --test-to email address: {test_to!r}")
 
@@ -1333,7 +1547,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             test_subject = f"[TEST] {subj}"
             msg = build_message(
-                gmail_address=config.gmail_address,
+                gmail_address=sender_addr,
                 sender_name=config.sender_name,
                 recipient_email=test_to,
                 subject=test_subject,
@@ -1344,13 +1558,14 @@ def main(argv: list[str] | None = None) -> int:
             )
 
             print(f"Sending test email using {source_desc}...")
+            print(f"  Provider:   {config.provider_spec.label}")
             print(f"  To:         {test_to}")
             if args.auto_template:
                 print(f"  Template:   {tpl_used}")
             print(f"  Subject:    {test_subject}")
             print(f"  Attachment: {resume_status}")
 
-            with GmailSender(config.gmail_address, config.gmail_app_password) as sender:
+            with create_sender(config) as sender:
                 sender.send(msg)
 
             print("\n[OK] Test email sent! Check your inbox (and verify the PDF opens cleanly).")
@@ -1373,12 +1588,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         if config.daily_limit > 100:
-            print("[WARN] Daily limit > 100 can increase Gmail spam-filter risk for cold outreach.")
+            print("[WARN] Daily limit > 100 can increase spam-filter risk for cold outreach.")
 
+        sender_addr = config.effective_email_address
         print("\n" + "=" * 68)
         print(f"READY TO SEND {len(to_send)} EMAIL(S)")
         print("=" * 68)
-        print(f"From:          {config.sender_name or '(no display name)'} <{config.gmail_address}>")
+        print(f"Provider:      {config.provider_spec.label}")
+        print(f"From:          {config.sender_name or '(no display name)'} <{sender_addr}>")
         print(f"Attachment:    {resume_status}")
         print(f"Sent today:    {sent_today} / {config.daily_limit} (after this batch: {sent_today + len(to_send)})")
         print(f"Delay range:   {config.min_delay:g}s - {config.max_delay:g}s between emails")
@@ -1399,7 +1616,7 @@ def main(argv: list[str] | None = None) -> int:
         csv_lock_warned = False
 
         try:
-            with GmailSender(config.gmail_address, config.gmail_app_password) as sender:
+            with create_sender(config) as sender:
                 for i, rec in enumerate(to_send, start=1):
                     now = dt.datetime.now()
                     timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
@@ -1420,7 +1637,7 @@ def main(argv: list[str] | None = None) -> int:
                             signature=config.signature,
                         )
                         msg = build_message(
-                            gmail_address=config.gmail_address,
+                            gmail_address=sender_addr,
                             sender_name=config.sender_name,
                             recipient_email=rec.email,
                             subject=subj,
@@ -1430,7 +1647,7 @@ def main(argv: list[str] | None = None) -> int:
                             include_html=not args.plain_only,
                         )
                         sender.send(msg)
-                    except smtplib.SMTPAuthenticationError:
+                    except AUTH_ERRORS:
                         raise
                     except Exception as exc:
                         failed_count += 1
@@ -1485,8 +1702,8 @@ def main(argv: list[str] | None = None) -> int:
         print("=" * 68)
         return 1 if failed_count > 0 else 0
 
-    except smtplib.SMTPAuthenticationError as exc:
-        print_auth_help(exc)
+    except AUTH_ERRORS as exc:
+        print_auth_help(exc, provider=active_provider)
         return 1
     except (FileNotFoundError, ValueError) as exc:
         print(f"[ERR] {exc}", file=sys.stderr)

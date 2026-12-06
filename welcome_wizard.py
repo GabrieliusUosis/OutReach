@@ -22,17 +22,18 @@ Welcome to OutReach. Please read these plain-English terms before using the app:
 1. Local-Only Software ("As-Is")
    OutReach runs entirely on your own computer. It has no cloud backend, no user
    accounts, no analytics, and no remote database. It only connects to the
-   internet when you explicitly click Verify Login, Send Test, or Send Live —
-   connecting directly to Google's Gmail server (smtp.gmail.com). This software
-   is provided "as is", without warranty of any kind.
+   internet when you explicitly sign in, click Verify Connection, Send Test, or
+   Send Live — connecting directly to your chosen provider (Gmail SMTP, Microsoft
+   Graph for Outlook/365, or Proton Mail Bridge / SMTP). This software is
+   provided "as is", without warranty of any kind.
 
 2. Your Responsibility for Every Email
-   OutReach sends real emails from your personal Gmail account. You are solely
+   OutReach sends real emails from your personal email account. You are solely
    responsible for choosing appropriate recipients, reviewing your message text
-   before confirming a send, and following Google's Gmail Terms of Service as
-   well as applicable email and privacy laws (such as UK GDPR / PECR, EU GDPR,
-   or CAN-SPAM). Use OutReach strictly for genuine, relevant career or
-   professional networking outreach to work email addresses.
+   before confirming a send, and following your email provider's Terms of Service
+   (Google, Microsoft, or Proton) as well as applicable email and privacy laws
+   (such as UK GDPR / PECR, EU GDPR, or CAN-SPAM). Use OutReach strictly for
+   genuine, relevant career or professional networking outreach to work emails.
 
 3. No Spam or Reckless Bulk Blasting
    Respect people's inboxes. Keep daily send counts modest (we recommend 20–30
@@ -40,17 +41,18 @@ Welcome to OutReach. Please read these plain-English terms before using the app:
    sending to avoid hard bounces, and mark anyone as 'Skipped' or delete them
    immediately if they ask not to be contacted again.
 
-4. Your Passwords & Contact Data
-   Your Gmail App Password, settings, contact list (recruiters.csv), CV/resume,
-   and sent history (sent_log.csv) stay inside this folder on your device.
-   Never share your .env file or upload personal contact lists to public
-   websites or GitHub. You can revoke your Gmail App Password anytime at
-   https://myaccount.google.com/apppasswords.
+4. Your Passwords, Tokens & Contact Data
+   Your credentials (.env), Outlook OAuth token (.outlook_token.json), contact
+   list (recruiters.csv), CV/resume, and sent history (sent_log.csv) stay inside
+   this folder on your device. Never share .env or .outlook_token.json, or upload
+   personal contact lists to public websites or GitHub. You can revoke App
+   Passwords, Proton SMTP tokens, or Microsoft app access anytime from your
+   account settings.
 
 5. No Guarantee of Delivery or Replies
-   Inbox placement, bounce handling, and sending limits are controlled by Gmail
-   and the recipient's mail provider. Always send a test email first and double-
-   check every recipient in the Review screen before sending live.
+   Inbox placement, bounce handling, and sending limits are controlled by your
+   email provider and the recipient's mail server. Always send a test email first
+   and double-check every recipient in the Review screen before sending live.
 """
 
 FIELD_PROFILES: list[dict[str, str | list[str]]] = [
@@ -136,7 +138,7 @@ FIELD_PROFILES: list[dict[str, str | list[str]]] = [
             "Local government, think-tank staff pages, and professional association directories.",
             "LinkedIn alumni searches combined with an email verifier before sending.",
         ],
-        "extra": "Tip: Always verify guessed addresses with a free SMTP email checker first — sending to invalid emails causes bounces that can slow down your Gmail account.",
+        "extra": "Tip: Always verify guessed addresses with a free SMTP email checker first — sending to invalid emails causes bounces that can slow down your email account.",
     },
 ]
 
@@ -172,6 +174,7 @@ class WelcomeOverlay(tk.Frame):
         on_complete,
         on_dismiss=None,
         on_toggle_theme=None,
+        on_show_outlook_guide=None,
     ) -> None:
         super().__init__(parent, bg=theme["bg"])
         self.theme = theme
@@ -186,6 +189,7 @@ class WelcomeOverlay(tk.Frame):
         self.on_complete = on_complete
         self.on_dismiss = on_dismiss
         self.on_toggle_theme = on_toggle_theme
+        self.on_show_outlook_guide = on_show_outlook_guide
 
         self.current_step = max(0, min(4, initial_step))
         self._profile_saved = profile_saved
@@ -196,9 +200,20 @@ class WelcomeOverlay(tk.Frame):
         valid_keys = {fp["key"] for fp in FIELD_PROFILES}
         self.var_field = tk.StringVar(value=init_field if init_field in valid_keys else "stem")
 
+        init_prov = core.normalize_provider(initial_data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
+        self.var_provider = tk.StringVar(value=init_prov)
+        init_email = (initial_data.get("EMAIL_ADDRESS") or initial_data.get("GMAIL_ADDRESS") or "").strip()
+        init_pw = initial_data.get("EMAIL_PASSWORD") or initial_data.get("GMAIL_APP_PASSWORD") or ""
+        bridge_spec = core.get_provider_spec("proton_bridge")
+
         self.var_name = tk.StringVar(value=initial_data.get("SENDER_NAME", ""))
-        self.var_gmail = tk.StringVar(value=initial_data.get("GMAIL_ADDRESS", ""))
-        self.var_app_pw = tk.StringVar(value=initial_data.get("GMAIL_APP_PASSWORD", ""))
+        self.var_gmail = tk.StringVar(value=init_email)
+        self.var_app_pw = tk.StringVar(value=init_pw)
+        self.var_outlook_client_id = tk.StringVar(value=initial_data.get("OUTLOOK_CLIENT_ID", ""))
+        self.var_outlook_tenant = tk.StringVar(value=initial_data.get("OUTLOOK_TENANT", core.DEFAULT_OUTLOOK_TENANT) or core.DEFAULT_OUTLOOK_TENANT)
+        self.var_smtp_host = tk.StringVar(value=initial_data.get("SMTP_HOST", bridge_spec.default_host) or bridge_spec.default_host)
+        self.var_smtp_port = tk.StringVar(value=initial_data.get("SMTP_PORT", str(bridge_spec.default_port)) or str(bridge_spec.default_port))
+        self.var_smtp_security = tk.StringVar(value=initial_data.get("SMTP_SECURITY", bridge_spec.default_security) or bridge_spec.default_security)
         self.var_show_pw = tk.BooleanVar(value=False)
         self.var_resume = tk.StringVar(value=initial_data.get("RESUME_PATH", "resume.pdf"))
         self.var_role = tk.StringVar(value=initial_data.get("DEFAULT_ROLE", core.DEFAULT_ROLE_FALLBACK))
@@ -208,6 +223,7 @@ class WelcomeOverlay(tk.Frame):
 
         self._step_labels: list[tk.Label] = []
         self._field_buttons: dict[str, object] = {}
+        self._wiz_provider_buttons: dict[str, object] = {}
 
         self._build_shell()
         self.go_to_step(self.current_step)
@@ -226,11 +242,22 @@ class WelcomeOverlay(tk.Frame):
         }
 
     def collect_data(self) -> dict[str, str]:
+        prov = core.normalize_provider(self.var_provider.get())
+        email = self.var_gmail.get().strip()
+        pw = core.normalize_password(prov, self.var_app_pw.get())
         return {
             "USER_FIELD": self.var_field.get().strip() or "stem",
+            "EMAIL_PROVIDER": prov,
+            "EMAIL_ADDRESS": email,
+            "EMAIL_PASSWORD": pw,
+            "GMAIL_ADDRESS": email,
+            "GMAIL_APP_PASSWORD": pw,
+            "SMTP_HOST": self.var_smtp_host.get().strip(),
+            "SMTP_PORT": self.var_smtp_port.get().strip(),
+            "SMTP_SECURITY": self.var_smtp_security.get().strip(),
+            "OUTLOOK_CLIENT_ID": self.var_outlook_client_id.get().strip(),
+            "OUTLOOK_TENANT": self.var_outlook_tenant.get().strip() or core.DEFAULT_OUTLOOK_TENANT,
             "SENDER_NAME": self.var_name.get().strip(),
-            "GMAIL_ADDRESS": self.var_gmail.get().strip(),
-            "GMAIL_APP_PASSWORD": "".join(self.var_app_pw.get().split()),
             "RESUME_PATH": self.var_resume.get().strip(),
             "DEFAULT_ROLE": self.var_role.get().strip() or core.DEFAULT_ROLE_FALLBACK,
             "SIGNATURE_LINKEDIN": self.var_linkedin.get().strip(),
@@ -447,7 +474,7 @@ class WelcomeOverlay(tk.Frame):
                 "call Sarah 'James' or forget to attach your CV.\n\n"
                 "OutReach does the repetitive part for you. You keep a simple list of people (like an Excel sheet), write your "
                 "message once, attach your PDF CV, and OutReach fills in each person's name and company automatically — "
-                "sending slowly one-by-one from your own Gmail so every email looks genuinely hand-typed."
+                "sending slowly one-by-one from your own Gmail, Outlook, or Proton Mail so every email looks genuinely hand-typed."
             ),
             bg=t["primary_soft"],
             fg=t["text"],
@@ -472,7 +499,7 @@ class WelcomeOverlay(tk.Frame):
             ),
             (
                 "Your Files Stay Yours",
-                "Your contacts, CV, sent history, and Gmail App Password live only in plain files inside this folder on your PC. Nothing is ever sent to any third-party server.",
+                "Your contacts, CV, sent history, and email credentials stay only in local files inside this folder on your PC. Nothing is ever sent to any third-party server.",
             ),
             (
                 "You Stay in Control",
@@ -638,28 +665,82 @@ class WelcomeOverlay(tk.Frame):
         cols.columnconfigure(0, weight=1, uniform="su")
         cols.columnconfigure(1, weight=1, uniform="su")
 
-        # Left column: Name, Gmail, App Password, Resume PDF
-        lc = tk.Frame(cols, bg=t["surface_alt"], padx=self._s(16), pady=self._s(13), highlightbackground=t["border"], highlightthickness=1)
+        # Left column: Provider picker, Name, Email, Credentials, Resume PDF
+        lc = tk.Frame(cols, bg=t["surface_alt"], padx=self._s(16), pady=self._s(11), highlightbackground=t["border"], highlightthickness=1)
         lc.grid(row=0, column=0, sticky="nsew", padx=(0, self._s(8)))
-        tk.Label(lc, text="Account & Resume", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 10, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(8)))
+        tk.Label(lc, text="Account & Resume", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 10, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(5)))
+
+        tk.Label(lc, text="Email Provider", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold"), anchor="w").pack(fill="x", pady=(0, 2))
+        prov_grid = tk.Frame(lc, bg=t["surface_alt"])
+        prov_grid.pack(fill="x", pady=(0, self._s(6)))
+        self._wiz_provider_buttons.clear()
+        cur_prov = core.normalize_provider(self.var_provider.get())
+        for idx, spec in enumerate(core.PROVIDERS):
+            prov_grid.columnconfigure(idx, weight=1, uniform="wprov")
+            pbtn = self.Button(
+                prov_grid,
+                spec.short_label,
+                lambda k=spec.key: self._select_wiz_provider(k),
+                t,
+                variant="primary" if spec.key == cur_prov else "secondary",
+                font_spec=(self.ui_font, 7, "bold"),
+                padx=self._s(4),
+                pady=self._s(3),
+            )
+            pbtn.grid(row=0, column=idx, sticky="ew", padx=(0, self._s(4) if idx < len(core.PROVIDERS) - 1 else 0))
+            self._wiz_provider_buttons[spec.key] = pbtn
 
         self._wiz_entry(lc, "Your Full Name (shown in emails)", self.var_name)
-        self._wiz_entry(lc, "Your Gmail Address", self.var_gmail)
 
-        pw_hdr = tk.Frame(lc, bg=t["surface_alt"])
+        self.wiz_email_lbl = tk.Label(lc, text="Your Gmail Address", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold"), anchor="w")
+        self.wiz_email_lbl.pack(fill="x", pady=(0, 2))
+        email_ent = ttk.Entry(lc, textvariable=self.var_gmail, font=(self.ui_font, 9))
+        email_ent.pack(fill="x", ipady=self._s(2), pady=(0, self._s(6)))
+        email_ent.bind("<FocusOut>", self._auto_detect_wiz_provider, add="+")
+
+        self.wiz_cred_slot = tk.Frame(lc, bg=t["surface_alt"])
+        self.wiz_cred_slot.pack(fill="x")
+
+        # SMTP password/token sub-frame
+        self.wiz_smtp_frame = tk.Frame(self.wiz_cred_slot, bg=t["surface_alt"])
+        pw_hdr = tk.Frame(self.wiz_smtp_frame, bg=t["surface_alt"])
         pw_hdr.pack(fill="x", pady=(0, 2))
-        tk.Label(pw_hdr, text="Gmail App Password (optional for now)", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold")).pack(side="left")
-        link = tk.Label(pw_hdr, text="Get one ↗", bg=t["surface_alt"], fg=t["primary"], font=(self.ui_font, 8, "underline"), cursor="hand2")
-        link.pack(side="right")
-        link.bind("<Button-1>", lambda _e: webbrowser.open("https://myaccount.google.com/apppasswords"))
+        self.wiz_pw_lbl = tk.Label(pw_hdr, text="App Password (optional for now)", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold"))
+        self.wiz_pw_lbl.pack(side="left")
+        self.wiz_pw_link = tk.Label(pw_hdr, text="Get one ↗", bg=t["surface_alt"], fg=t["primary"], font=(self.ui_font, 8, "underline"), cursor="hand2")
+        self.wiz_pw_link.pack(side="right")
+        self.wiz_pw_link.bind("<Button-1>", lambda _e: self._open_wiz_provider_help())
 
-        pw_row = tk.Frame(lc, bg=t["surface_alt"])
+        pw_row = tk.Frame(self.wiz_smtp_frame, bg=t["surface_alt"])
         pw_row.pack(fill="x", pady=(0, 2))
         self.wiz_pw_entry = ttk.Entry(pw_row, textvariable=self.var_app_pw, show="" if self.var_show_pw.get() else "•", font=(self.mono_font, 9))
         self.wiz_pw_entry.pack(side="left", fill="x", expand=True, ipady=self._s(2))
         self.wiz_pw_btn = self.Button(pw_row, "Hide" if self.var_show_pw.get() else "Show", self._toggle_wiz_pw, t, variant="secondary", font_spec=(self.ui_font, 7), padx=self._s(7), pady=2)
         self.wiz_pw_btn.pack(side="left", padx=(self._s(5), 0))
-        tk.Label(lc, text="Use a 16-char Google App Password (needs 2-Step Verification), not your main password.", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 7), anchor="w", justify="left", wraplength=self._s(350)).pack(fill="x", pady=(0, self._s(8)))
+        self.wiz_pw_hint = tk.Label(self.wiz_smtp_frame, text="", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 7), anchor="w", justify="left", wraplength=self._s(350))
+        self.wiz_pw_hint.pack(fill="x", pady=(0, self._s(6)))
+
+        # Outlook OAuth2 Client ID sub-frame
+        self.wiz_outlook_frame = tk.Frame(self.wiz_cred_slot, bg=t["surface_alt"])
+        cid_hdr = tk.Frame(self.wiz_outlook_frame, bg=t["surface_alt"])
+        cid_hdr.pack(fill="x", pady=(0, 2))
+        tk.Label(cid_hdr, text="Microsoft Entra Client ID (optional now)", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold")).pack(side="left")
+        cid_link = tk.Label(cid_hdr, text="How to get one ?", bg=t["surface_alt"], fg=t["primary"], font=(self.ui_font, 8, "underline"), cursor="hand2")
+        cid_link.pack(side="right")
+        cid_link.bind("<Button-1>", lambda _e: self._open_wiz_provider_help())
+        ttk.Entry(self.wiz_outlook_frame, textvariable=self.var_outlook_client_id, font=(self.mono_font, 9)).pack(fill="x", ipady=self._s(2), pady=(0, 2))
+        tk.Label(
+            self.wiz_outlook_frame,
+            text=core.get_provider_spec("outlook").wizard_hint,
+            bg=t["surface_alt"],
+            fg=t["text_muted"],
+            font=(self.ui_font, 7),
+            anchor="w",
+            justify="left",
+            wraplength=self._s(350),
+        ).pack(fill="x", pady=(0, self._s(6)))
+
+        self._sync_wiz_provider_ui()
 
         tk.Label(lc, text="CV / Resume PDF (optional)", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold"), anchor="w").pack(fill="x", pady=(0, 2))
         res_row = tk.Frame(lc, bg=t["surface_alt"])
@@ -711,6 +792,40 @@ class WelcomeOverlay(tk.Frame):
         entry.pack(fill="x", ipady=self._s(2), pady=(0, self._s(7)))
         return entry
 
+    def _select_wiz_provider(self, key: str) -> None:
+        self.var_provider.set(core.normalize_provider(key))
+        self._sync_wiz_provider_ui()
+
+    def _auto_detect_wiz_provider(self, _event=None) -> None:
+        detected = core.detect_provider_from_email(self.var_gmail.get())
+        if detected and detected != core.normalize_provider(self.var_provider.get()):
+            self._select_wiz_provider(detected)
+
+    def _open_wiz_provider_help(self) -> None:
+        spec = core.get_provider_spec(self.var_provider.get())
+        if spec.key == "outlook" and self.on_show_outlook_guide is not None:
+            self.on_show_outlook_guide()
+        else:
+            webbrowser.open(spec.help_url)
+
+    def _sync_wiz_provider_ui(self) -> None:
+        if not hasattr(self, "wiz_cred_slot"):
+            return
+        key = core.normalize_provider(self.var_provider.get())
+        spec = core.get_provider_spec(key)
+        for k, btn in self._wiz_provider_buttons.items():
+            btn.set_variant("primary" if k == key else "secondary")
+        self.wiz_email_lbl.configure(text=spec.email_label)
+        self.wiz_smtp_frame.pack_forget()
+        self.wiz_outlook_frame.pack_forget()
+        if spec.transport == "outlook_graph":
+            self.wiz_outlook_frame.pack(fill="x")
+        else:
+            self.wiz_pw_lbl.configure(text=f"{spec.password_short_label} (optional for now)")
+            self.wiz_pw_link.configure(text=spec.help_link_text)
+            self.wiz_pw_hint.configure(text=spec.wizard_hint)
+            self.wiz_smtp_frame.pack(fill="x")
+
     def _toggle_wiz_pw(self) -> None:
         show = not self.var_show_pw.get()
         self.var_show_pw.set(show)
@@ -749,10 +864,16 @@ class WelcomeOverlay(tk.Frame):
         self.sig_preview_lbl.configure(text=f"Best regards,\n{sig}")
 
     def _validate_setup_fields(self) -> bool:
+        spec = core.get_provider_spec(self.var_provider.get())
         email = self.var_gmail.get().strip()
         if email and not core.is_valid_email(email):
-            self.footer_hint.configure(text="Please enter a valid Gmail address (or leave blank for now).", fg=self.theme["danger"])
+            self.footer_hint.configure(text=f"Please enter a valid {spec.pill_prefix} email address (or leave blank for now).", fg=self.theme["danger"])
             return False
+        if spec.key == "outlook":
+            cid = self.var_outlook_client_id.get().strip()
+            if cid and not core.is_valid_client_id(cid):
+                self.footer_hint.configure(text="Outlook Client ID looks invalid (check for spaces or paste the UUID from Entra).", fg=self.theme["danger"])
+                return False
         for label, var in (("LinkedIn", self.var_linkedin), ("GitHub", self.var_github), ("Portfolio", self.var_portfolio)):
             raw = var.get().strip()
             if raw:
