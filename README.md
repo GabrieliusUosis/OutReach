@@ -148,3 +148,13 @@ python send_emails.py --send --limit 5
 ## Help & Support
 
 Found a bug, need help connecting your email, or have a suggestion? Email **gabrieliusuosis@gmail.com** or open an issue on [GitHub Issues](https://github.com/GabrieliusUosis/OutReach/issues). *(Please never attach `.env` or `.outlook_token.json` — they contain your private login credentials.)*
+
+## Privacy & Release Signing Policy
+
+- **Privacy:** OutReach does not collect telemetry, analytics, or personal data. It only connects over the network when you explicitly sign in, verify credentials, or send emails via your chosen provider (Gmail SMTP, Microsoft Graph, or Proton Mail).
+- **Automated Releases:** Official Windows `OutReach.exe` releases are built directly from this public repository by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) with a matching SHA-256 checksum (`OutReach.exe.sha256.txt`). Team roles: maintained solely by the repository owner (**Gabrielius Uosis**).
+- **Code Signing:** Pending free open-source code signing (e.g. SignPath Foundation); until enabled, release builds are published unsigned with SHA-256 checksums.
+
+## License
+
+Released under the [MIT License](LICENSE).
