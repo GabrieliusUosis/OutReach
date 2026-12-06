@@ -34,6 +34,10 @@ except ImportError:
 import send_emails as core
 from welcome_wizard import APP_NAME, WelcomeOverlay
 
+SUPPORT_AUTHOR = "Gabrielius Uosis"
+SUPPORT_EMAIL = "gabrieliusuosis@gmail.com"
+GITHUB_REPO_URL = "https://github.com/GabrieliusUosis/OutReach"
+
 # Enable crisp high-DPI rendering on Windows before creating Tk root.
 if sys.platform == "win32":
     try:
@@ -1844,6 +1848,10 @@ class OutreachApp:
         self.audience_pills: dict[str, FlatButton] = {}
         self._provider_buttons: dict[str, FlatButton] = {}
         self._provider_creds: dict[str, tuple[str, str]] = {k: ("", "") for k in core.PROVIDER_KEYS}
+        self._settings_tab_buttons: dict[str, FlatButton] = {}
+        self._settings_tab: str = "general"
+        self._toast_frame: tk.Frame | None = None
+        self._toast_after_id: str | None = None
         self.active_view = "recruiters"
         self.preview_indices: list[int] = []
         self._rebuilding_ui = False
@@ -2162,7 +2170,7 @@ class OutreachApp:
         return max(1, int(round(px * self.dpi_scale)))
 
     def _cancel_timers(self) -> None:
-        for attr in ("_poll_after_id", "_greeting_after_id"):
+        for attr in ("_poll_after_id", "_greeting_after_id", "_toast_after_id"):
             aid = getattr(self, attr, None)
             if aid is not None:
                 try:
@@ -2170,6 +2178,88 @@ class OutreachApp:
                 except tk.TclError:
                     pass
                 setattr(self, attr, None)
+
+    def _hide_toast(self) -> None:
+        if self._toast_after_id is not None:
+            try:
+                self.root.after_cancel(self._toast_after_id)
+            except tk.TclError:
+                pass
+            self._toast_after_id = None
+        if self._toast_frame is not None:
+            try:
+                self._toast_frame.destroy()
+            except tk.TclError:
+                pass
+            self._toast_frame = None
+
+    def _show_toast(self, title: str, *, subtitle: str = "", kind: str = "success", duration_ms: int = 2600) -> None:
+        """Show a sleek non-blocking floating notification popup inside the window."""
+        if getattr(self, "_destroyed", False):
+            return
+        self._hide_toast()
+        t = self.theme
+        if kind == "warn":
+            bg, fg, border = t["warn_bg"], t["warn"], t["warn"]
+        elif kind == "danger":
+            bg, fg, border = t["danger_bg"], t["danger"], t["danger"]
+        else:
+            bg, fg, border = t["success_bg"], t["success"], t["success"]
+
+        toast = tk.Frame(
+            self.root,
+            bg=bg,
+            padx=self._s(14),
+            pady=self._s(9),
+            highlightbackground=border,
+            highlightthickness=1,
+            cursor="hand2",
+        )
+        text_col = tk.Frame(toast, bg=bg, cursor="hand2")
+        text_col.pack(side="left")
+        lbl_title = tk.Label(
+            text_col,
+            text=title,
+            bg=bg,
+            fg=fg,
+            font=(self.ui_font, 9, "bold"),
+            anchor="w",
+            cursor="hand2",
+        )
+        lbl_title.pack(anchor="w")
+        widgets: list[tk.Widget] = [toast, text_col, lbl_title]
+        if subtitle:
+            lbl_sub = tk.Label(
+                text_col,
+                text=subtitle,
+                bg=bg,
+                fg=t["text_secondary"],
+                font=(self.ui_font, 8),
+                anchor="w",
+                cursor="hand2",
+            )
+            lbl_sub.pack(anchor="w")
+            widgets.append(lbl_sub)
+
+        btn_x = tk.Label(
+            toast,
+            text="✕",
+            bg=bg,
+            fg=fg,
+            font=(self.ui_font, 8, "bold"),
+            padx=self._s(4),
+            cursor="hand2",
+        )
+        btn_x.pack(side="left", padx=(self._s(12), 0), anchor="n")
+        widgets.append(btn_x)
+
+        for w in widgets:
+            w.bind("<Button-1>", lambda _e: self._hide_toast())
+
+        toast.place(relx=1.0, rely=1.0, x=-self._s(22), y=-self._s(40), anchor="se")
+        toast.lift()
+        self._toast_frame = toast
+        self._toast_after_id = self.root.after(max(400, int(duration_ms)), self._hide_toast)
 
     def _on_root_destroy(self, event: tk.Event) -> None:
         if event.widget is self.root:
@@ -2203,6 +2293,7 @@ class OutreachApp:
         saved_login_msg = self.login_status_lbl.cget("text")
         saved_wizard = self.welcome_overlay.snapshot_state() if self.welcome_overlay is not None else None
         self.welcome_overlay = None
+        self._hide_toast()
 
         self.theme_name = target
         self.theme = THEMES[target]
@@ -2226,6 +2317,7 @@ class OutreachApp:
             self.filter_pills.clear()
             self.audience_pills.clear()
             self._provider_buttons.clear()
+            self._settings_tab_buttons.clear()
             self._tooltips.clear()
 
             self._configure_ttk_styles()
@@ -3295,18 +3387,49 @@ class OutreachApp:
         top.pack(fill="x", pady=(0, self._s(12)))
         left = tk.Frame(top, bg=t["bg"])
         left.pack(side="left")
-        tk.Label(left, text="Settings", bg=t["bg"], fg=t["text"], font=(self.ui_font, 16, "bold"), anchor="w").pack(anchor="w")
-        tk.Label(left, text="Stored locally in .env — shared directly with send_emails.py.", bg=t["bg"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w").pack(anchor="w")
+        title_row = tk.Frame(left, bg=t["bg"])
+        title_row.pack(anchor="w")
+        tk.Label(title_row, text="Settings", bg=t["bg"], fg=t["text"], font=(self.ui_font, 16, "bold"), anchor="w").pack(side="left")
 
-        right = tk.Frame(top, bg=t["bg"])
-        right.pack(side="right", pady=self._s(4))
-        self.btn_save_settings = FlatButton(right, "Save Settings", self.save_settings, t, variant="primary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(14), pady=self._s(6))
+        tab_strip = tk.Frame(title_row, bg=t["surface_alt"], padx=2, pady=2, highlightbackground=t["border"], highlightthickness=1)
+        tab_strip.pack(side="left", padx=(self._s(14), 0), pady=(self._s(2), 0))
+        self._settings_tab_buttons.clear()
+        for tkey, tlabel in (("general", "General"), ("extras", "Extras & Support")):
+            tbtn = FlatButton(
+                tab_strip,
+                tlabel,
+                lambda k=tkey: self._select_settings_tab(k),
+                t,
+                variant="primary" if self._settings_tab == tkey else "secondary",
+                font_spec=(self.ui_font, 8, "bold"),
+                padx=self._s(10),
+                pady=self._s(2),
+            )
+            tbtn.pack(side="left", padx=(0, 2) if tkey == "general" else (0, 0))
+            self._settings_tab_buttons[tkey] = tbtn
+
+        self.settings_subtitle_lbl = tk.Label(
+            left,
+            text="Stored locally in .env — shared directly with send_emails.py.",
+            bg=t["bg"],
+            fg=t["text_muted"],
+            font=(self.ui_font, 8),
+            anchor="w",
+        )
+        self.settings_subtitle_lbl.pack(anchor="w")
+
+        self.settings_actions_box = tk.Frame(top, bg=t["bg"])
+        self.settings_actions_box.pack(side="right", pady=self._s(4))
+        self.btn_save_settings = FlatButton(self.settings_actions_box, "Save Settings", self.save_settings, t, variant="primary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(14), pady=self._s(6))
         self.btn_save_settings.pack(side="right")
-        self.btn_verify_login = FlatButton(right, "Verify Connection", self.verify_gmail_login, t, variant="secondary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(12), pady=self._s(6))
+        self.btn_verify_login = FlatButton(self.settings_actions_box, "Verify Connection", self.verify_gmail_login, t, variant="secondary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(12), pady=self._s(6))
         self.btn_verify_login.pack(side="right", padx=(0, self._s(8)))
 
-        grid = tk.Frame(view, bg=t["bg"])
-        grid.pack(fill="both", expand=True)
+        self.settings_body = tk.Frame(view, bg=t["bg"])
+        self.settings_body.pack(fill="both", expand=True)
+
+        grid = tk.Frame(self.settings_body, bg=t["bg"])
+        self.settings_general_frame = grid
         grid.columnconfigure(0, weight=1, uniform="set")
         grid.columnconfigure(1, weight=1, uniform="set")
 
@@ -3521,6 +3644,231 @@ class OutreachApp:
         tk.Label(file_card.body, text="Active Workspace Files", bg=t["surface"], fg=t["text"], font=(self.ui_font, 10, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(6)))
         self._file_picker_row(file_card.body, "CSV", self.var_csv_path, self.switch_csv_file)
         self._file_picker_row(file_card.body, "Template", self.var_template_path, self.switch_template_file)
+
+        # --- Sub-tab 2: Extras & Support ---
+        extras = tk.Frame(self.settings_body, bg=t["bg"])
+        self.settings_extras_frame = extras
+        extras.columnconfigure(0, weight=1, uniform="ext")
+        extras.columnconfigure(1, weight=1, uniform="ext")
+
+        ext_left = tk.Frame(extras, bg=t["bg"])
+        ext_left.grid(row=0, column=0, sticky="new", padx=(0, self._s(8)))
+
+        help_card = Card(ext_left, t, padx=self._s(20), pady=self._s(16))
+        help_card.pack(fill="x", pady=(0, self._s(10)))
+        tk.Label(help_card.body, text="Need Help or Found an Issue?", bg=t["surface"], fg=t["text"], font=(self.ui_font, 12, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(6)))
+        tk.Label(
+            help_card.body,
+            text=(
+                f"{APP_NAME} is built and maintained by {SUPPORT_AUTHOR}. "
+                "If you find any bugs, run into trouble setting up Gmail, Outlook, or Proton Mail, "
+                "or just need a hand using the app, feel free to contact me personally — I'm happy to help!"
+            ),
+            bg=t["surface"],
+            fg=t["text_secondary"],
+            font=(self.ui_font, 9),
+            anchor="w",
+            justify="left",
+            wraplength=self._s(390),
+        ).pack(fill="x", pady=(0, self._s(12)))
+
+        mail_box = tk.Frame(
+            help_card.body,
+            bg=t["primary_soft"],
+            padx=self._s(14),
+            pady=self._s(10),
+            highlightbackground=t["primary_border"],
+            highlightthickness=1,
+        )
+        mail_box.pack(fill="x", pady=(0, self._s(10)))
+        tk.Label(mail_box, text="DIRECT EMAIL", bg=t["primary_soft"], fg=t["text_muted"], font=(self.ui_font, 7, "bold"), anchor="w").pack(fill="x")
+        mail_link = tk.Label(
+            mail_box,
+            text=SUPPORT_EMAIL,
+            bg=t["primary_soft"],
+            fg=t["primary"],
+            font=(self.mono_font, 11, "bold"),
+            anchor="w",
+            cursor="hand2",
+        )
+        mail_link.pack(fill="x", pady=(2, 0))
+        mailto_url = f"mailto:{SUPPORT_EMAIL}?subject=OutReach%20Help%20%2F%20Feedback"
+        mail_link.bind("<Button-1>", lambda _e, u=mailto_url: webbrowser.open(u))
+
+        btn_row = tk.Frame(help_card.body, bg=t["surface"])
+        btn_row.pack(fill="x", pady=(0, self._s(10)))
+        FlatButton(
+            btn_row,
+            "Email Me ↗",
+            lambda u=mailto_url: webbrowser.open(u),
+            t,
+            variant="primary",
+            font_spec=(self.ui_font, 9, "bold"),
+            padx=self._s(12),
+            pady=self._s(5),
+        ).pack(side="left")
+        FlatButton(
+            btn_row,
+            "Copy Email",
+            self._copy_support_email,
+            t,
+            variant="secondary",
+            font_spec=(self.ui_font, 9, "bold"),
+            padx=self._s(12),
+            pady=self._s(5),
+        ).pack(side="left", padx=(self._s(8), 0))
+
+        tk.Label(
+            help_card.body,
+            text="Tip: Never attach your .env file or .outlook_token.json when emailing for help — they contain your private login credentials.",
+            bg=t["surface"],
+            fg=t["text_muted"],
+            font=(self.ui_font, 8),
+            anchor="w",
+            justify="left",
+            wraplength=self._s(390),
+        ).pack(fill="x")
+
+        ext_right = tk.Frame(extras, bg=t["bg"])
+        ext_right.grid(row=0, column=1, sticky="new", padx=(self._s(8), 0))
+
+        tools_card = Card(ext_right, t, padx=self._s(20), pady=self._s(14))
+        tools_card.pack(fill="x", pady=(0, self._s(10)))
+        tk.Label(tools_card.body, text="Quick Guides & Tools", bg=t["surface"], fg=t["text"], font=(self.ui_font, 11, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(8)))
+
+        tool_grid = tk.Frame(tools_card.body, bg=t["surface"])
+        tool_grid.pack(fill="x")
+        tool_grid.columnconfigure(0, weight=1, uniform="et")
+        tool_grid.columnconfigure(1, weight=1, uniform="et")
+        quick_actions = [
+            ("Welcome Guide", lambda: self.open_welcome_wizard(allow_dismiss=True, initial_step=0)),
+            ("Outlook Setup Guide", self.show_outlook_setup_guide),
+            ("Keyboard Shortcuts", lambda: ShortcutsDialog(self.root, self.ui_font, self.mono_font, self.theme, self.dpi_scale)),
+            ("Sent History Log", lambda: SentHistoryDialog(self.root, self.ui_font, self.theme, self.log_path, scale=self.dpi_scale)),
+        ]
+        for idx, (lbl, cmd) in enumerate(quick_actions):
+            r, c = divmod(idx, 2)
+            FlatButton(
+                tool_grid,
+                lbl,
+                cmd,
+                t,
+                variant="secondary",
+                font_spec=(self.ui_font, 8, "bold"),
+                padx=self._s(10),
+                pady=self._s(6),
+            ).grid(row=r, column=c, sticky="ew", padx=(0, self._s(6) if c == 0 else 0), pady=(0, self._s(6) if r == 0 else 0))
+
+        FlatButton(
+            tools_card.body,
+            "Open App Folder",
+            lambda: open_local_file(self.base_dir),
+            t,
+            variant="secondary",
+            font_spec=(self.ui_font, 8),
+            padx=self._s(10),
+            pady=self._s(5),
+        ).pack(anchor="w", pady=(self._s(8), 0))
+
+        about_card = Card(ext_right, t, padx=self._s(20), pady=self._s(14))
+        about_card.pack(fill="x")
+        tk.Label(about_card.body, text=f"About {APP_NAME}", bg=t["surface"], fg=t["text"], font=(self.ui_font, 11, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(4)))
+        tk.Label(
+            about_card.body,
+            text="100% local desktop outreach tool · Zero external dependencies · Supports Gmail, Outlook / 365, and Proton Mail.",
+            bg=t["surface"],
+            fg=t["text_secondary"],
+            font=(self.ui_font, 8),
+            anchor="w",
+            justify="left",
+            wraplength=self._s(390),
+        ).pack(fill="x", pady=(0, self._s(6)))
+        py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+        tk_ver = str(self.root.tk.call("info", "patchlevel"))
+        tk.Label(
+            about_card.body,
+            text=f"Python {py_ver}  ·  Tcl/Tk {tk_ver}  ·  Platform: {sys.platform}",
+            bg=t["surface"],
+            fg=t["text_muted"],
+            font=(self.mono_font, 8),
+            anchor="w",
+        ).pack(fill="x", pady=(0, self._s(10)))
+
+        about_btns = tk.Frame(about_card.body, bg=t["surface"])
+        about_btns.pack(fill="x")
+        FlatButton(
+            about_btns,
+            "GitHub Repo ↗",
+            lambda: webbrowser.open(GITHUB_REPO_URL),
+            t,
+            variant="secondary",
+            font_spec=(self.ui_font, 8, "bold"),
+            padx=self._s(10),
+            pady=self._s(4),
+        ).pack(side="left")
+        FlatButton(
+            about_btns,
+            "Report Issue ↗",
+            lambda: webbrowser.open(f"{GITHUB_REPO_URL}/issues"),
+            t,
+            variant="secondary",
+            font_spec=(self.ui_font, 8),
+            padx=self._s(10),
+            pady=self._s(4),
+        ).pack(side="left", padx=(self._s(6), 0))
+        FlatButton(
+            about_btns,
+            "Copy System Info",
+            self._copy_system_info,
+            t,
+            variant="secondary",
+            font_spec=(self.ui_font, 8),
+            padx=self._s(10),
+            pady=self._s(4),
+        ).pack(side="left", padx=(self._s(6), 0))
+
+        self._select_settings_tab(self._settings_tab)
+
+    def _select_settings_tab(self, tab: str) -> None:
+        key = "extras" if tab == "extras" else "general"
+        self._settings_tab = key
+        for k, btn in self._settings_tab_buttons.items():
+            btn.set_variant("primary" if k == key else "secondary")
+        self.settings_general_frame.pack_forget()
+        self.settings_extras_frame.pack_forget()
+        if key == "extras":
+            self.settings_extras_frame.pack(fill="both", expand=True)
+            self.settings_actions_box.pack_forget()
+            self.settings_subtitle_lbl.configure(text=f"Support, guides & info — questions? Email {SUPPORT_EMAIL}.")
+        else:
+            self.settings_general_frame.pack(fill="both", expand=True)
+            if not self.settings_actions_box.winfo_manager():
+                self.settings_actions_box.pack(side="right", pady=self._s(4))
+            self.settings_subtitle_lbl.configure(text="Stored locally in .env — shared directly with send_emails.py.")
+
+    def _copy_support_email(self) -> None:
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(SUPPORT_EMAIL)
+            self.root.update_idletasks()
+        except tk.TclError:
+            return
+        self._set_status(f"Copied {SUPPORT_EMAIL} to clipboard.", self.theme["success"])
+        self._show_toast("✓ Email copied", subtitle=SUPPORT_EMAIL)
+
+    def _copy_system_info(self) -> None:
+        py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
+        tk_ver = str(self.root.tk.call("info", "patchlevel"))
+        prov = core.normalize_provider(self.var_provider.get())
+        info = f"{APP_NAME} | OS: {sys.platform} | Python: {py_ver} | Tcl/Tk: {tk_ver} | Provider: {prov}"
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(info)
+            self.root.update_idletasks()
+        except tk.TclError:
+            return
+        self._set_status("Copied system info (no private data included).", self.theme["success"])
+        self._show_toast("✓ System info copied", subtitle="Safe to paste into a support email.")
 
     def _form_entry(self, parent: tk.Misc, label: str, var: tk.StringVar) -> ttk.Entry:
         t = self.theme
@@ -3871,7 +4219,7 @@ class OutreachApp:
             outlook_token_path=self.outlook_token_path,
         )
 
-    def save_settings(self) -> bool:
+    def save_settings(self, *, show_toast: bool = True) -> bool:
         try:
             cfg = self._current_config(use_send_delays=False, attach_override=True)
         except ValueError as exc:
@@ -3946,6 +4294,8 @@ class OutreachApp:
         self.refresh_all_indicators()
         self.update_live_preview()
         self._set_status(f"Saved settings to {self.env_path.name}", self.theme["success"])
+        if show_toast:
+            self._show_toast("✓ Settings saved", subtitle=f"Updated {self.env_path.name} locally.")
         return True
 
     def _toggle_password_visibility(self) -> None:
