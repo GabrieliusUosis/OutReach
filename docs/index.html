@@ -1,0 +1,1192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>OutReach — Calm, Local Career Outreach for Students</title>
+  <meta name="description" content="A free, 100% local desktop app for sending personalised job and internship emails with your PDF CV attached. Works with Gmail, Outlook, and Proton Mail." />
+  <meta property="og:title" content="OutReach — Calm, Local Career Outreach" />
+  <meta property="og:description" content="Write once, personalise every email, attach your PDF CV, and send slowly from your own inbox. Free, open source, and 100% hosted locally on your PC." />
+  <meta property="og:image" content="https://gabrieliusuosis.github.io/OutReach/screenshots/recruiters.png" />
+  <link rel="icon" type="image/png" href="assets/outreach.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,600;0,9..144,700;1,9..144,500&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #faf6f0;
+      --bg-dot: rgba(1, 74, 173, 0.055);
+      --bg-glow-1: rgba(255, 226, 186, 0.55);
+      --bg-glow-2: rgba(203, 224, 255, 0.52);
+      --surface: #fffdf9;
+      --surface-soft: #f4eee4;
+      --border: #e7dfd2;
+      --border-strong: #d8cebe;
+      --text: #1f242c;
+      --text-soft: #4e5561;
+      --text-muted: #767c87;
+      --brand: #014aad;
+      --brand-hover: #013c8d;
+      --brand-soft: #eaf1fc;
+      --brand-border: #c9dbf7;
+      --sage: #246c4f;
+      --sage-soft: #e9f5ef;
+      --sage-border: #c5e3d4;
+      --amber: #8a5210;
+      --amber-soft: #fff5e3;
+      --amber-border: #f1d9ad;
+      --lavender: #5b4399;
+      --lavender-soft: #f2edfc;
+      --shadow-sm: 0 2px 10px rgba(49, 39, 24, 0.04);
+      --shadow-md: 0 12px 32px rgba(49, 39, 24, 0.07), 0 2px 6px rgba(49, 39, 24, 0.03);
+      --shadow-lg: 0 24px 60px rgba(42, 34, 22, 0.11), 0 4px 14px rgba(42, 34, 22, 0.04);
+      --nav-bg: rgba(250, 246, 240, 0.84);
+      --radius-lg: 24px;
+      --radius-md: 18px;
+      --radius-sm: 12px;
+      --serif: "Fraunces", Georgia, "Times New Roman", serif;
+      --sans: "Plus Jakarta Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
+      --mono: "JetBrains Mono", Consolas, ui-monospace, monospace;
+    }
+
+    html[data-theme="dark"] {
+      --bg: #15171c;
+      --bg-dot: rgba(96, 165, 250, 0.055);
+      --bg-glow-1: rgba(52, 74, 118, 0.28);
+      --bg-glow-2: rgba(98, 72, 46, 0.22);
+      --surface: #1d2027;
+      --surface-soft: #252932;
+      --border: #2e333f;
+      --border-strong: #3c4352;
+      --text: #f2efe9;
+      --text-soft: #c5c9d2;
+      --text-muted: #8f96a4;
+      --brand: #60a5fa;
+      --brand-hover: #7cb6fb;
+      --brand-soft: rgba(96, 165, 250, 0.13);
+      --brand-border: rgba(96, 165, 250, 0.32);
+      --sage: #6ee7b7;
+      --sage-soft: rgba(52, 211, 153, 0.12);
+      --sage-border: rgba(52, 211, 153, 0.28);
+      --amber: #fcd34d;
+      --amber-soft: rgba(251, 191, 36, 0.11);
+      --amber-border: rgba(251, 191, 36, 0.28);
+      --lavender: #c4b5fd;
+      --lavender-soft: rgba(167, 139, 250, 0.13);
+      --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.22);
+      --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.34);
+      --shadow-lg: 0 28px 64px rgba(0, 0, 0, 0.48);
+      --nav-bg: rgba(21, 23, 28, 0.84);
+    }
+
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      color: var(--text);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 680px 420px at 14% 4%, var(--bg-glow-1), transparent 72%),
+        radial-gradient(ellipse 640px 420px at 88% 8%, var(--bg-glow-2), transparent 72%),
+        radial-gradient(var(--bg-dot) 1.1px, transparent 1.1px);
+      background-size: 100% 100%, 100% 100%, 26px 26px;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+      transition: background-color 0.25s ease, color 0.25s ease;
+    }
+
+    a { color: inherit; }
+
+    .container {
+      width: 100%;
+      max-width: 1080px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Logo theme swap */
+    .logo-dark { display: none; }
+    html[data-theme="dark"] .logo-light { display: none; }
+    html[data-theme="dark"] .logo-dark { display: inline-block; }
+
+    /* Navbar */
+    .nav {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--nav-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 68px;
+      gap: 16px;
+    }
+    .nav-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+    }
+    .nav-brand img {
+      height: 31px;
+      width: auto;
+      display: block;
+    }
+    .nav-brand img.logo-dark { display: none; }
+    html[data-theme="dark"] .nav-brand img.logo-light { display: none; }
+    html[data-theme="dark"] .nav-brand img.logo-dark { display: block; }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 24px;
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--text-soft);
+    }
+    .nav-links a {
+      text-decoration: none;
+      transition: color 0.15s ease;
+    }
+    .nav-links a:hover { color: var(--brand); }
+
+    .nav-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      font-family: var(--sans);
+      font-weight: 600;
+      font-size: 15px;
+      padding: 13px 22px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.14s ease, background-color 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+      white-space: nowrap;
+    }
+    .btn:active { transform: translateY(1px); }
+
+    .btn-primary {
+      background: var(--brand);
+      color: #ffffff;
+      box-shadow: 0 8px 22px rgba(1, 74, 173, 0.24);
+    }
+    html[data-theme="dark"] .btn-primary {
+      color: #0e141f;
+      box-shadow: 0 8px 22px rgba(96, 165, 250, 0.22);
+    }
+    .btn-primary:hover {
+      background: var(--brand-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 12px 26px rgba(1, 74, 173, 0.30);
+    }
+
+    .btn-soft {
+      background: var(--surface);
+      color: var(--text);
+      border-color: var(--border-strong);
+      box-shadow: var(--shadow-sm);
+    }
+    .btn-soft:hover {
+      background: var(--surface-soft);
+      transform: translateY(-1px);
+    }
+
+    .btn-sm {
+      font-size: 13.5px;
+      padding: 8px 15px;
+    }
+
+    .theme-btn {
+      background: var(--surface);
+      color: var(--text-soft);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 13px;
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .theme-btn:hover {
+      background: var(--surface-soft);
+      color: var(--text);
+    }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 36px;
+      text-align: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--sage-soft);
+      color: var(--sage);
+      border: 1px solid var(--sage-border);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      margin-bottom: 24px;
+    }
+    .eyebrow-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--sage);
+    }
+
+    .hero-logo-wrap {
+      margin: 0 auto 16px;
+      display: flex;
+      justify-content: center;
+    }
+    .hero-logo {
+      height: clamp(64px, 9vw, 94px);
+      width: auto;
+      filter: drop-shadow(0 6px 18px rgba(1, 74, 173, 0.10));
+    }
+    html[data-theme="dark"] .hero-logo {
+      filter: drop-shadow(0 6px 22px rgba(96, 165, 250, 0.16));
+    }
+
+    h1 {
+      font-family: var(--serif);
+      font-weight: 600;
+      font-size: clamp(32px, 5vw, 52px);
+      line-height: 1.14;
+      letter-spacing: -0.02em;
+      margin: 0 auto 18px;
+      max-width: 780px;
+      color: var(--text);
+    }
+    .squiggle {
+      position: relative;
+      display: inline-block;
+      font-style: italic;
+      color: var(--brand);
+    }
+    .squiggle svg {
+      position: absolute;
+      left: 0;
+      bottom: -6px;
+      width: 100%;
+      height: 10px;
+      overflow: visible;
+    }
+
+    .hero-sub {
+      font-size: clamp(16px, 2vw, 18.5px);
+      color: var(--text-soft);
+      max-width: 630px;
+      margin: 0 auto 30px;
+    }
+
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .hero-meta {
+      font-size: 13px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px 16px;
+      margin-bottom: 42px;
+    }
+    .hero-meta a {
+      color: var(--brand);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    /* Interactive Screenshot Showcase */
+    .showcase {
+      margin: 0 auto;
+      max-width: 980px;
+    }
+    .shot-tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 6px;
+      border-radius: 999px;
+      box-shadow: var(--shadow-sm);
+      margin-bottom: 18px;
+    }
+    .shot-tab {
+      border: 0;
+      background: transparent;
+      color: var(--text-soft);
+      font-family: var(--sans);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 0.16s ease, color 0.16s ease;
+    }
+    .shot-tab:hover { color: var(--text); }
+    .shot-tab.active {
+      background: var(--brand-soft);
+      color: var(--brand);
+    }
+
+    .frame-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 12px;
+      box-shadow: var(--shadow-lg);
+      position: relative;
+    }
+    .frame-inner {
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface-soft);
+      cursor: zoom-in;
+      position: relative;
+    }
+    .frame-inner img {
+      width: 100%;
+      height: auto;
+      display: block;
+      transition: opacity 0.2s ease, transform 0.25s ease;
+    }
+    .frame-inner:hover img {
+      transform: scale(1.006);
+    }
+    .shot-caption {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 10px 8px 2px;
+      font-size: 13px;
+      color: var(--text-muted);
+      text-align: left;
+    }
+    .zoom-hint {
+      font-size: 12px;
+      color: var(--brand);
+      font-weight: 600;
+    }
+
+    /* Sections */
+    section {
+      padding: 64px 0;
+    }
+    .section-head {
+      text-align: center;
+      max-width: 640px;
+      margin: 0 auto 38px;
+    }
+    .section-kicker {
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--brand);
+      margin-bottom: 8px;
+    }
+    h2 {
+      font-family: var(--serif);
+      font-weight: 600;
+      font-size: clamp(26px, 3.6vw, 38px);
+      line-height: 1.2;
+      letter-spacing: -0.015em;
+      margin: 0 0 10px;
+    }
+    .section-head p {
+      margin: 0;
+      color: var(--text-soft);
+      font-size: 16px;
+    }
+
+    /* Grids & Cards */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 24px;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.16s ease, box-shadow 0.16s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      box-shadow: var(--shadow-md);
+    }
+    .card-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 13px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      margin-bottom: 14px;
+    }
+    .ico-blue { background: var(--brand-soft); color: var(--brand); }
+    .ico-sage { background: var(--sage-soft); color: var(--sage); }
+    .ico-amber { background: var(--amber-soft); color: var(--amber); }
+    .ico-lav { background: var(--lavender-soft); color: var(--lavender); }
+
+    .card h3 {
+      font-family: var(--serif);
+      font-size: 19px;
+      font-weight: 600;
+      margin: 0 0 8px;
+      line-height: 1.3;
+    }
+    .card p {
+      margin: 0;
+      font-size: 14.5px;
+      color: var(--text-soft);
+    }
+
+    /* Warm band */
+    .privacy-band {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 36px;
+      box-shadow: var(--shadow-md);
+    }
+    .privacy-band .card {
+      background: var(--surface-soft);
+      box-shadow: none;
+    }
+    .privacy-band .card:hover { transform: none; box-shadow: none; }
+
+    /* Provider pills row */
+    .providers-strip {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 26px;
+    }
+    .prov-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      padding: 8px 15px;
+      border-radius: 999px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--text-soft);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Steps */
+    .step-num {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      background: var(--brand-soft);
+      color: var(--brand);
+      border: 1px solid var(--brand-border);
+      font-family: var(--serif);
+      font-weight: 700;
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 12px;
+    }
+
+    /* SmartScreen reassurance card */
+    .notice-card {
+      margin-top: 22px;
+      background: var(--amber-soft);
+      border: 1px solid var(--amber-border);
+      border-radius: var(--radius-md);
+      padding: 20px 24px;
+      display: flex;
+      align-items: flex-start;
+      gap: 14px;
+    }
+    .notice-emoji {
+      font-size: 22px;
+      line-height: 1.3;
+      flex-shrink: 0;
+    }
+    .notice-card h4 {
+      margin: 0 0 4px;
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--amber);
+    }
+    .notice-card p {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-soft);
+    }
+    .notice-card a {
+      color: var(--brand);
+      font-weight: 600;
+    }
+
+    /* Code box */
+    code {
+      font-family: var(--mono);
+      font-size: 0.88em;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    pre {
+      font-family: var(--mono);
+      font-size: 13px;
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 14px 16px;
+      overflow-x: auto;
+      margin: 12px 0 0;
+      color: var(--text);
+    }
+
+    /* FAQ & Details */
+    .faq-list {
+      max-width: 760px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    details.faq {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    details.faq summary {
+      font-weight: 600;
+      font-size: 15.5px;
+      cursor: pointer;
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    details.faq summary::-webkit-details-marker { display: none; }
+    details.faq summary::after {
+      content: "+";
+      font-size: 20px;
+      font-weight: 400;
+      color: var(--brand);
+      line-height: 1;
+      transition: transform 0.16s ease;
+    }
+    details.faq[open] summary::after {
+      content: "−";
+    }
+    details.faq .faq-body {
+      margin-top: 10px;
+      font-size: 14.5px;
+      color: var(--text-soft);
+    }
+    details.faq .faq-body a { color: var(--brand); font-weight: 500; }
+
+    /* Personal Contact Banner */
+    .support-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 40px 32px;
+      text-align: center;
+      box-shadow: var(--shadow-md);
+      max-width: 820px;
+      margin: 0 auto;
+    }
+    .support-card h2 { margin-bottom: 10px; }
+    .support-card p {
+      color: var(--text-soft);
+      max-width: 560px;
+      margin: 0 auto 24px;
+      font-size: 15.5px;
+    }
+    .support-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .tiny-note {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 32px 0 44px;
+      margin-top: 24px;
+      font-size: 13.5px;
+      color: var(--text-muted);
+    }
+    .foot-inner {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .foot-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .foot-links a { text-decoration: none; }
+    .foot-links a:hover { color: var(--brand); }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 100;
+      background: rgba(14, 17, 22, 0.84);
+      backdrop-filter: blur(6px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      cursor: zoom-out;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img {
+      max-width: 96vw;
+      max-height: 92vh;
+      border-radius: 14px;
+      box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+    }
+
+    /* Toast */
+    .toast {
+      position: fixed;
+      right: 22px;
+      bottom: 22px;
+      z-index: 90;
+      background: var(--sage-soft);
+      color: var(--sage);
+      border: 1px solid var(--sage-border);
+      border-radius: 14px;
+      padding: 11px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      transform: translateY(10px);
+      pointer-events: none;
+      transition: opacity 0.18s ease, transform 0.18s ease;
+    }
+    .toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @media (max-width: 840px) {
+      .grid-3 { grid-template-columns: 1fr; }
+      .grid-2 { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+      .privacy-band { padding: 24px 20px; }
+      .hero { padding-top: 44px; }
+      section { padding: 48px 0; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Sticky Navbar -->
+  <header class="nav">
+    <div class="container nav-inner">
+      <a class="nav-brand" href="#top" aria-label="OutReach home">
+        <img class="logo-light" src="assets/logo_light.png" alt="OutReach" />
+        <img class="logo-dark" src="assets/logo_dark.png" alt="OutReach" />
+      </a>
+      <nav class="nav-links" aria-label="Page navigation">
+        <a href="#privacy">Privacy</a>
+        <a href="#features">Features</a>
+        <a href="#start">Get Started</a>
+        <a href="#faq">FAQ</a>
+        <a href="#help">Help</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-btn" id="themeToggle" type="button" aria-label="Toggle light and dark theme">
+          <span id="themeIcon">☾</span>
+          <span id="themeLabel">Evening</span>
+        </button>
+        <a class="btn btn-primary btn-sm" href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">
+          Download
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">
+          <span class="eyebrow-dot"></span>
+          <span>100% Free &nbsp;·&nbsp; Hosted Locally on Your PC &nbsp;·&nbsp; <span id="versionBadge">v1.0.1</span></span>
+        </div>
+
+        <div class="hero-logo-wrap">
+          <img class="hero-logo logo-light" src="assets/logo_light.png" alt="OutReach logo" />
+          <img class="hero-logo logo-dark" src="assets/logo_dark.png" alt="OutReach logo" />
+        </div>
+
+        <h1>
+          Send thoughtful career emails,
+          without the
+          <span class="squiggle">copy-paste
+            <svg viewBox="0 0 220 12" fill="none" preserveAspectRatio="none" aria-hidden="true">
+              <path d="M2 8.5C38 2.5 76 11 112 5.5C148 0.5 184 10 218 4.5" stroke="currentColor" stroke-width="3" stroke-linecap="round" opacity="0.45"/>
+            </svg>
+          </span>
+          headache.
+        </h1>
+
+        <p class="hero-sub">
+          A calm, zero-jargon desktop app for students applying to internships and graduate roles.
+          Paste your spreadsheet of contacts, write your note once, attach your PDF CV, and let OutReach send slowly one-by-one from your own inbox.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            Download for Windows (.exe)
+          </a>
+          <a class="btn btn-soft" href="https://github.com/GabrieliusUosis/OutReach" target="_blank" rel="noopener">
+            Browse Source on GitHub ↗
+          </a>
+        </div>
+
+        <div class="hero-meta">
+          <span>No Python install needed</span>
+          <span>·</span>
+          <span>~12 MB · Windows 10 / 11</span>
+          <span>·</span>
+          <span><a href="https://github.com/GabrieliusUosis/OutReach/releases/latest" target="_blank" rel="noopener">Release notes &amp; SHA-256</a></span>
+          <span>·</span>
+          <span><a href="#mac-linux">Using Mac or Linux?</a></span>
+        </div>
+
+        <!-- Interactive Screenshot Switcher -->
+        <div class="showcase" id="screenshots">
+          <div class="shot-tabs" role="tablist" aria-label="App screenshots">
+            <button class="shot-tab active" type="button" role="tab" aria-selected="true"
+              data-src="screenshots/recruiters.png"
+              data-caption="Recruiters table — greyed-out sent rows, ★ Replied tracking, clickable LinkedIn links &amp; 1-click follow-ups.">
+              Contacts List
+            </button>
+            <button class="shot-tab" type="button" role="tab" aria-selected="false"
+              data-src="screenshots/templates_dark.png"
+              data-caption="Templates &amp; live preview (Dark mode) — clickable tag chips, [[wording|variations]], UK CV swap &amp; per-template PDFs.">
+              Templates (Dark)
+            </button>
+            <button class="shot-tab" type="button" role="tab" aria-selected="false"
+              data-src="screenshots/welcome.png"
+              data-caption="First-run Welcome Wizard — plain-English explanation, local privacy summary &amp; email-finding tips for 6 career fields.">
+              Welcome Guide
+            </button>
+            <button class="shot-tab" type="button" role="tab" aria-selected="false"
+              data-src="screenshots/settings.png"
+              data-caption="Settings — isolated slots for Gmail, Outlook / 365 &amp; Proton Mail, shared signature links, daily caps &amp; saved popup.">
+              Settings
+            </button>
+          </div>
+
+          <div class="frame-card">
+            <div class="frame-inner" id="frameZoom" title="Click to view full size">
+              <img id="activeShot" src="screenshots/recruiters.png" alt="OutReach desktop app screenshot showing the contacts table with demo data" />
+            </div>
+            <div class="shot-caption">
+              <span id="shotCaption">Recruiters table — greyed-out sent rows, ★ Replied tracking, clickable LinkedIn links &amp; 1-click follow-ups.</span>
+              <span class="zoom-hint">Click image to enlarge ⤢</span>
+            </div>
+          </div>
+
+          <div class="providers-strip" aria-label="Supported email providers">
+            <span class="prov-chip">✉️ Gmail <small>(App Password)</small></span>
+            <span class="prov-chip">📬 Outlook &amp; 365 <small>(OAuth 2.0)</small></span>
+            <span class="prov-chip">🛡️ Proton Mail <small>(Bridge &amp; SMTP)</small></span>
+            <span class="prov-chip">📄 Any PDF CV / Resume</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Local Privacy Band -->
+    <section id="privacy">
+      <div class="container">
+        <div class="privacy-band">
+          <div class="section-head" style="margin-bottom: 28px;">
+            <div class="section-kicker">Calm &amp; Private by Design</div>
+            <h2>Everything stays right on your laptop.</h2>
+            <p>No mystery startups reading your inbox, no monthly trials that charge you later, and no account required.</p>
+          </div>
+          <div class="grid-3">
+            <div class="card">
+              <div class="card-icon ico-sage">🏡</div>
+              <h3>100% hosted locally</h3>
+              <p>OutReach isn't a website or cloud app. It runs directly on your own computer with zero servers, zero ads, and zero analytics.</p>
+            </div>
+            <div class="card">
+              <div class="card-icon ico-blue">🔐</div>
+              <h3>Your files stay yours</h3>
+              <p>Your contacts (<code>recruiters.csv</code>), CV PDFs, sent history, and credentials sit in plain local files inside the app's folder.</p>
+            </div>
+            <div class="card">
+              <div class="card-icon ico-amber">☕</div>
+              <h3>You're always in control</h3>
+              <p>Send a test email to yourself first, read every person's exact message, confirm <em>"Are you sure?"</em>, and pause or stop anytime.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Features -->
+    <section id="features">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Thoughtful Details</div>
+          <h2>Everything you need — nothing to overwhelm you.</h2>
+          <p>Built to keep cold outreach personal, safe from embarrassing mistakes, and easy even if you've never touched code.</p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="card-icon ico-blue">✨</div>
+            <h3>Personalised automatically</h3>
+            <p>Fills in <code>{greeting}</code> (morning/afternoon/evening), name, company, and role — plus <code>[[Hi|Hello]]</code> phrasing variations so notes don't look copy-pasted.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon ico-lav">🎯</div>
+            <h3>Auto-match by job title</h3>
+            <p>Turn on <em>Auto-match by title</em> so Founders, CTOs, and Heads of Engineering automatically get a shorter, sharper note while recruiters get your standard email.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon ico-amber">🛟</div>
+            <h3>Pre-send safety checks</h3>
+            <p>Catches bounced domain typos (like <code>@gamil.com</code>), forgotten <code>[Company]</code> or <code>TODO</code> drafts, and writing <em>"attached my CV"</em> when the PDF box is unticked.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon ico-sage">📑</div>
+            <h3>Multiple CV PDFs</h3>
+            <p>Applying to two different tracks? Assign a custom PDF per template (e.g. a startup CV for Founders and a standard CV for corporate roles).</p>
+          </div>
+          <div class="card">
+            <div class="card-icon ico-lav">🔁</div>
+            <h3>1-click Follow-ups</h3>
+            <p>Gently highlights anyone who hasn't replied after 7 days. Click <strong>Queue Follow-ups</strong> to select them, load your follow-up note, and skip re-attaching your CV.</p>
+          </div>
+          <div class="card">
+            <div class="card-icon ico-blue">🎓</div>
+            <h3>Made for every degree</h3>
+            <p>Built-in email-finding tips tailored to STEM &amp; Tech, Finance, Business &amp; Marketing, Creative &amp; Media, Healthcare, and Law &amp; Policy.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Getting Started -->
+    <section id="start">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Up &amp; Running in 2 Minutes</div>
+          <h2>How to try OutReach</h2>
+          <p>Drop the file in a folder, follow the cosy welcome guide, and send a test email to yourself first.</p>
+        </div>
+
+        <div class="grid-3">
+          <div class="card">
+            <div class="step-num">1</div>
+            <h3>Download &amp; place in a folder</h3>
+            <p>Download <strong>OutReach.exe</strong> and put it inside its own folder (like <code>Desktop\OutReach</code>) so your templates and contact sheet stay neatly together.</p>
+          </div>
+          <div class="card">
+            <div class="step-num">2</div>
+            <h3>Follow the 5-step welcome guide</h3>
+            <p>Double-click to open. Pick your field, add your name, email &amp; links (LinkedIn, GitHub, portfolio), and pick your PDF CV.</p>
+          </div>
+          <div class="card">
+            <div class="step-num">3</div>
+            <h3>Paste contacts &amp; test first</h3>
+            <p>Paste rows straight from Google Sheets or Excel, send yourself a <strong>[TEST]</strong> email to check how it looks, then review and send slowly with random delays.</p>
+          </div>
+        </div>
+
+        <div class="notice-card">
+          <div class="notice-emoji">👋</div>
+          <div>
+            <h4>Quick heads-up on Windows' blue popup</h4>
+            <p>
+              The first time you open <code>OutReach.exe</code>, Windows SmartScreen may say <em>"Windows protected your PC"</em> — simply because it's a brand-new student-built app without a paid publisher certificate yet.
+              Click <strong>More info → Run anyway</strong> to open it. All source code is 100% public under the MIT License on
+              <a href="https://github.com/GabrieliusUosis/OutReach" target="_blank" rel="noopener">GitHub</a>, and every release is built automatically by GitHub Actions with a
+              <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest" target="_blank" rel="noopener">SHA-256 checksum</a>.
+            </p>
+          </div>
+        </div>
+
+        <div id="mac-linux" style="margin-top: 14px;">
+          <details class="faq">
+            <summary>🍎 On Mac or Linux? Run straight from Python (zero installs needed)</summary>
+            <div class="faq-body">
+              OutReach uses only Python's built-in standard library (no <code>pip install</code> required). With Python 3.12+ installed, run:
+<pre>git clone https://github.com/GabrieliusUosis/OutReach.git
+cd OutReach
+python3 app.py</pre>
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- FAQ -->
+    <section id="faq">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-kicker">Questions &amp; Reassurance</div>
+          <h2>Common questions</h2>
+        </div>
+
+        <div class="faq-list">
+          <details class="faq">
+            <summary>Is OutReach actually free?</summary>
+            <div class="faq-body">
+              Yes — completely free and open source under the MIT License. There are no paywalls, email limits added by me, or accounts to create.
+            </div>
+          </details>
+          <details class="faq">
+            <summary>How do I connect Gmail safely without sharing my real password?</summary>
+            <div class="faq-body">
+              Google lets you create a <strong>16-character App Password</strong> once 2-Step Verification is turned on (<a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">myaccount.google.com/apppasswords</a>). You can paste it into Settings and revoke it with one click whenever you're finished job hunting.
+            </div>
+          </details>
+          <details class="faq">
+            <summary>Will it spam people or get my email flagged?</summary>
+            <div class="faq-body">
+              OutReach is designed for calm, genuine outreach — not blasting thousands of strangers. It waits a randomised delay (e.g. 40–90 seconds) between each email, enforces a daily cap (20–30/day recommended), blocks duplicate sends via an append-only log, and catches common address typos before sending.
+            </div>
+          </details>
+          <details class="faq">
+            <summary>What about Outlook / university email and Proton Mail?</summary>
+            <div class="faq-body">
+              <strong>Outlook / Hotmail / Microsoft 365</strong> connects via browser OAuth 2.0 (Microsoft Graph) because Microsoft retired basic SMTP passwords — there's a built-in 4-step guide inside Settings, and sent messages save to your Sent Items automatically (note: some university IT admins restrict third-party apps).<br /><br />
+              <strong>Proton Mail</strong> supports both local <em>Proton Mail Bridge</em> and custom-domain <em>SMTP tokens</em> (Proton restricts SMTP to paid plans).
+            </div>
+          </details>
+          <details class="faq">
+            <summary>Can I stop halfway through if I notice a mistake?</summary>
+            <div class="faq-body">
+              Yes! You can hit <strong>Pause</strong> or <strong>Stop</strong> anytime between emails. Anyone already sent stays marked <code>✓ Sent</code> (so you'll never accidentally email them twice when resuming), and <code>Ctrl+Z</code> undoes edits inside the contact table.
+            </div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contact / Help -->
+    <section id="help">
+      <div class="container">
+        <div class="support-card">
+          <div class="section-kicker">Made by a student, for students</div>
+          <h2>Need a hand or spotted a bug?</h2>
+          <p>
+            Hi, I'm <strong>Gabrielius Uosis</strong> (CS student at Loughborough). If you try OutReach and get stuck setting up your email, find a glitch, or have an idea that would make it nicer to use, email me personally — I'd genuinely love to hear from you.
+          </p>
+          <div class="support-actions">
+            <a class="btn btn-primary" href="mailto:gabrieliusuosis@gmail.com?subject=OutReach%20Help%20%2F%20Feedback">
+              ✉️ Email gabrieliusuosis@gmail.com
+            </a>
+            <button class="btn btn-soft" id="copyEmailBtn" type="button">
+              Copy Email
+            </button>
+            <a class="btn btn-soft" href="https://github.com/GabrieliusUosis/OutReach/issues" target="_blank" rel="noopener">
+              GitHub Issues ↗
+            </a>
+          </div>
+          <div class="tiny-note">
+            Please never attach your <code>.env</code> or <code>.outlook_token.json</code> file when emailing for help — those hold your private login details.
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container foot-inner">
+      <div>© 2026 Gabrielius Uosis &nbsp;·&nbsp; Released under the MIT License &nbsp;·&nbsp; 100% local software.</div>
+      <div class="foot-links">
+        <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest" target="_blank" rel="noopener">Download</a>
+        <a href="https://github.com/GabrieliusUosis/OutReach" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/GabrieliusUosis/OutReach/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>
+        <a href="mailto:gabrieliusuosis@gmail.com">Contact</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Full-size Screenshot Lightbox -->
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Enlarged screenshot">
+    <img id="lightboxImg" src="" alt="Enlarged OutReach screenshot" />
+  </div>
+
+  <!-- Cosy Toast -->
+  <div class="toast" id="toast" role="status" aria-live="polite">✓ Copied to clipboard</div>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const toggle = document.getElementById("themeToggle");
+      const icon = document.getElementById("themeIcon");
+      const label = document.getElementById("themeLabel");
+
+      function applyTheme(mode) {
+        if (mode === "dark") {
+          root.setAttribute("data-theme", "dark");
+          icon.textContent = "☀";
+          label.textContent = "Morning";
+        } else {
+          root.removeAttribute("data-theme");
+          icon.textContent = "☾";
+          label.textContent = "Evening";
+        }
+      }
+
+      const saved = localStorage.getItem("outreach_site_theme");
+      const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+      applyTheme(saved || (prefersDark ? "dark" : "light"));
+
+      toggle.addEventListener("click", function () {
+        const next = root.getAttribute("data-theme") === "dark" ? "light" : "dark";
+        localStorage.setItem("outreach_site_theme", next);
+        applyTheme(next);
+      });
+
+      // Screenshot tabs
+      const tabs = document.querySelectorAll(".shot-tab");
+      const activeShot = document.getElementById("activeShot");
+      const shotCaption = document.getElementById("shotCaption");
+
+      tabs.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          tabs.forEach(function (b) {
+            b.classList.remove("active");
+            b.setAttribute("aria-selected", "false");
+          });
+          btn.classList.add("active");
+          btn.setAttribute("aria-selected", "true");
+          activeShot.style.opacity = "0.25";
+          const nextSrc = btn.getAttribute("data-src");
+          const nextCap = btn.getAttribute("data-caption");
+          setTimeout(function () {
+            activeShot.src = nextSrc;
+            shotCaption.textContent = nextCap;
+            activeShot.style.opacity = "1";
+          }, 90);
+        });
+      });
+
+      // Lightbox zoom
+      const lightbox = document.getElementById("lightbox");
+      const lightboxImg = document.getElementById("lightboxImg");
+      document.getElementById("frameZoom").addEventListener("click", function () {
+        lightboxImg.src = activeShot.src;
+        lightbox.classList.add("open");
+      });
+      lightbox.addEventListener("click", function () {
+        lightbox.classList.remove("open");
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") lightbox.classList.remove("open");
+      });
+
+      // Copy email + cosy toast
+      const toast = document.getElementById("toast");
+      let toastTimer = null;
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove("show");
+        }, 2400);
+      }
+
+      document.getElementById("copyEmailBtn").addEventListener("click", function () {
+        const email = "gabrieliusuosis@gmail.com";
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(email).then(function () {
+            showToast("✓ Copied " + email);
+          }).catch(function () {
+            showToast("Email: " + email);
+          });
+        } else {
+          showToast("Email: " + email);
+        }
+      });
+
+      // Subtle non-blocking version badge update from GitHub Releases API
+      fetch("https://api.github.com/repos/GabrieliusUosis/OutReach/releases/latest")
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (data && data.tag_name) {
+            document.getElementById("versionBadge").textContent = data.tag_name;
+          }
+        })
+        .catch(function () {});
+    })();
+  </script>
+</body>
+</html>

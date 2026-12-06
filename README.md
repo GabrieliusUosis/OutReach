@@ -8,6 +8,14 @@
 
 <h1 align="center">OutReach</h1>
 
+<p align="center">
+  <a href="https://gabrieliusuosis.github.io/OutReach/"><strong>Website &amp; Friendly Download Page</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest">Latest Release (<code>OutReach.exe</code>)</a>
+  &nbsp;·&nbsp;
+  <a href="LICENSE">MIT License</a>
+</p>
+
 A **100% local, zero-dependency** desktop app and Python CLI for sending personalized job and internship emails with your PDF CV/resume attached — supporting **Gmail**, **Outlook / Hotmail / Microsoft 365**, and **Proton Mail**.
 
 No cloud servers, no subscriptions, no accounts, and no tracking. Your contacts, CV PDFs, sent history, and login credentials stay strictly inside your local folder.
