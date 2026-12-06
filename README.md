@@ -1,58 +1,84 @@
 # OutReach
 
-A zero-dependency, 100% local desktop app and Python CLI script for sending personalized job and internship emails with your PDF CV/resume attached via **Gmail**, **Outlook / Hotmail / Microsoft 365**, or **Proton Mail**.
+A **100% local, zero-dependency** desktop app and Python CLI for sending personalized job and internship emails with your PDF CV/resume attached — supporting **Gmail**, **Outlook / Hotmail / Microsoft 365**, and **Proton Mail**.
 
-## Quick Start (Desktop App — No Terminal Needed)
+No cloud servers, no subscriptions, no accounts, and no tracking. Your contacts, CV PDFs, sent history, and login credentials stay strictly inside your local folder.
 
-Double-click **`launch_app.bat`** (or run `python app.py` in PowerShell) to launch **OutReach**. On first launch, a friendly 5-step **Welcome & Setup Wizard** walks you through:
-1. **Plain-English overview & privacy** (everything runs locally on your PC — no cloud server, no accounts, no tracking).
-2. **Terms & Conditions** responsible-use check.
-3. **Your Field** (STEM & Tech, Finance, Business, Creative, Healthcare, Law/Other) with tailored tips on finding real hiring emails.
-4. **Quick Profile Setup** (provider picker for Gmail, Outlook/365, Proton Bridge, or Proton SMTP token, name, email, credentials, PDF resume, target role, and LinkedIn/GitHub/Portfolio signature links — auto-saved to your local `.env`).
-5. **Quick 4-Step Tour** (re-openable anytime via **Welcome Guide** in the bottom-left sidebar).
+![OutReach Recruiters View](docs/screenshots/recruiters.png)
 
-If `recruiters.csv` doesn't exist yet (e.g. on a fresh clone), OutReach copies `recruiters.example.csv` automatically so you can preview right away. Both the desktop app and `send_emails.py` share the exact same `.env`, `recruiters.csv`, `email_template.txt`, `templates/`, and `sent_log.csv`.
+---
 
-Inside the app:
-- **Header bar**: clickable status pills (active email provider → Settings, `PDF` → Open PDF / Settings, `Ready` & `Follow-up` → filtered table, `Today` → Sent History) with hover tooltips, plus a **☀ Light / ☾ Dark** mode toggle (saved to `.env`).
-- **Recruiters**:
+## Download & Quick Start (No Coding Required)
+
+### Option 1: Standalone Windows App (`OutReach.exe` — No Python Needed)
+1. Download **`OutReach.exe`** from the [**Latest GitHub Release**](https://github.com/GabrieliusUosis/OutReach/releases/latest).
+2. Move `OutReach.exe` into its own folder (e.g. `Desktop\OutReach\`).
+3. Double-click **`OutReach.exe`**. *(If Windows SmartScreen warns that the app is unsigned, click **More info → Run anyway**.)*
+4. On first launch, OutReach creates starter templates and a sample `recruiters.csv` beside the `.exe` and walks you through a friendly **5-step Welcome & Setup Wizard**.
+
+### Option 2: Run from Source (Python 3.12+)
+Clone or download this repository, then double-click **`launch_app.bat`** (or run `python app.py` in PowerShell). On a fresh clone, `recruiters.csv` is auto-created from `recruiters.example.csv`.
+
+### Build `OutReach.exe` Yourself
+Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and never bundles `.env`, `.outlook_token.json`, `template_pdfs.json`, `recruiters.csv`, `sent_log.csv`, or `*.pdf`). Output: `dist\OutReach.exe`.
+
+---
+
+## Screenshots
+
+| First-Run Welcome & Privacy Wizard | Templates & Live Preview (Dark Mode) |
+| :---: | :---: |
+| ![Welcome Wizard](docs/screenshots/welcome.png) | ![Templates Dark Mode](docs/screenshots/templates_dark.png) |
+
+| Multi-Provider Settings & Saved Toast |
+| :---: |
+| ![Settings](docs/screenshots/settings.png) |
+
+---
+
+## What's Inside
+
+- **5-Step Welcome & Setup Wizard**: Plain-English overview & local-privacy explanation, Terms & Conditions gate, 6 industry field profiles with tailored email-finding tips (`STEM & Tech`, `Finance & Consulting`, `Business & Marketing`, `Creative & Media`, `Healthcare & Science`, `Law, Policy & Other`), quick profile + provider setup, and a 4-step tour (reopen anytime via **Welcome Guide** in the bottom-left sidebar).
+- **Header Status Bar**: Clickable status pills (active provider → Settings, `PDF` → Open PDF, `Ready` & `Follow-up` → filtered table, `Today` → Sent History) plus a **☀ Light / ☾ Dark** toggle saved to `.env`.
+- **Recruiters Tab**:
   - Live-count filter pills (`All`, `Ready`, `No Email`, `Follow-up`, `Sent`, `Replied`, plus `Skipped`/`Failed`/`Issues` when present) and an audience toggle (`Everyone` · `Recruiters` · `Founders / Eng`).
   - Already-emailed contacts appear **greyed out (`✓ Sent`)** with a **Hide sent** checkbox.
-  - Mark responses with **★ Replied** (`replied` rows are skipped by both the app and CLI), keep job titles in **Their Title** separate from **Target Role** and private **Notes**, and store clickable **LinkedIn** URLs (`↗ Open`).
-  - Automatic **Follow up (Nd)** badge highlights anyone emailed `FOLLOWUP_DAYS`+ days ago (default `7`) with no reply.
-  - **Import / Paste** lets you paste rows from Google Sheets/Excel/CSV or merge another CSV file while auto-skipping duplicates.
-  - Click any column header to sort (`↑` / `↓`), press `Ctrl+A` to select visible rows, right-click for quick actions, use **Undo ↩ (`Ctrl+Z`)** to revert deletes/status edits, or click **Send Selected →**.
-- **Templates**: manage multiple templates (`email_template.txt` plus `templates/founder_eng.txt`, `templates/internship.txt`, `templates/full_time.txt`, `templates/follow_up.txt`, or create/duplicate/delete your own), click placeholder chips (`{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`), use optional `[[option A|option B]]` phrasing variations (checked across every branch, with a **Shuffle** preview button), check live word count / read time / spam & UK-US hints (with a 1-click **`resume → CV`** swap button), and open your PDF directly from the preview. Emails are sent as Gmail-style `multipart/alternative` (`text/plain` + clean sans-serif `text/html`) so they render naturally in Proton Mail, Outlook, Apple Mail, and Gmail.
-- **Send**: target **All ready recruiters** or **Selected rows only** (with an explicit opt-in checkbox to resend follow-ups to already-sent rows while keeping `replied` rows skipped), switch templates inline, toggle **Auto-match by title** (automatically sends `Founder Eng` to Founders/CTOs/CEOs/Engineering leaders and your chosen template to recruiters; pauses automatically on `Follow Up` templates), enter any **`Test to:`** address (e.g. yourself or a Proton inbox) and click **Send Test**, or click **Review & Send Live** to inspect each recipient's locked rendered email and assigned template (with per-person **Re-roll wording**) plus a two-step **"Are you sure?"** confirmation. Includes **Pause / Resume**, immediate **Stop**, optional sound + popup **Alert when done**, live countdown, activity log, and **View Sent History**.
-- **Settings**: pick your email provider (**Gmail**, **Outlook / 365**, **Proton Bridge**, or **Proton SMTP** — with automatic domain detection), configure credentials or click **Sign in with Microsoft** (OAuth 2.0 PKCE + Microsoft Graph), edit display name, shared **`{signature}`** links (GitHub/LinkedIn/Portfolio), PDF resume picker + **Open PDF**, daily cap, delay range, and `FOLLOWUP_DAYS`, and click **Verify Connection**.
-- **Keyboard shortcuts**: click **? Shortcuts** in the sidebar (or press `Ctrl+/`) — includes `Ctrl+1–4` (switch views), `Ctrl+S` (save), `Ctrl+F` (search), `Ctrl+N` (add recruiter), `Ctrl+A` (select visible rows), `Ctrl+Z` (undo table change), and `F5` (reload CSV).
+  - Mark responses with **★ Replied** (`replied` rows are always skipped by both the app and CLI), separate **Their Title** from **Target Role** and private **Notes**, and click **↗ Open** for LinkedIn URLs.
+  - Automatic **`Follow up (Nd)`** badge highlights unanswered contacts after `FOLLOWUP_DAYS` (default `7`) with a **1-click `Queue Follow-ups (N) →`** button that selects all due contacts, switches to the **Follow Up** template, and auto-unchecks the PDF attachment.
+  - **Import / Paste** directly from Excel/Google Sheets/CSV with automatic duplicate skipping, column sorting, **Undo ↩ (`Ctrl+Z`)**, and easy unselection (**`Clear`**, click empty space, `Escape`, or right-click).
+- **Templates Tab & Multiple CVs**:
+  - Manage multiple templates (`email_template.txt`, `templates/founder_eng.txt`, `templates/internship.txt`, `templates/full_time.txt`, `templates/follow_up.txt`, plus your own).
+  - Clickable placeholder chips (`{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`) and `[[option A|option B]]` phrasing variations with a **Shuffle** preview button.
+  - **Per-template PDF overrides (`PDF ▾`)**: attach a different CV PDF per template (e.g. a startup CV for `Founder Eng` and a standard CV for `Default`, or `No PDF`), stored locally in `template_pdfs.json` (gitignored) — works automatically with **`Auto-match by title`** batches.
+  - Live readability, word count, spam hints, UK/US spelling check with 1-click **`resume → CV`** swap, and Gmail-style `multipart/alternative` (`text/plain` + clean sans-serif `text/html`) rendering across Gmail, Outlook, Proton Mail, and Apple Mail.
+- **Pre-Send Safety Checks**:
+  - **Forgot-attachment guard**: warns if an email says *"attached"* / *"see my CV"* while PDF attachment is off or missing.
+  - **Placeholder guard**: catches forgotten `[Company]`, `<insert name>`, `TODO`, `TBD`, `FIXME`, `XXX`, or stray `{braces}` (while ignoring valid `[[option A|option B]]` variations).
+  - **Bounce-typo checker**: flags suspicious addresses like `@gamil.com`, `@gmial.com`, `@outlok.com`, `@protonmial.com`, `.con`, `.co.u`, double dots (`..`), trailing dots, or stray spaces — with suggested fixes.
+- **Send Tab**:
+  - Send to **All ready recruiters**, **Selected rows only** (with opt-in follow-up resend while keeping `replied` & `skip` rows protected), or **1-click `Queue Follow-ups`**.
+  - **Auto-match by title** automatically sends `Founder Eng` to Founders/CTOs/CEOs/Engineering leaders and your chosen template to recruiters (pauses on `Follow Up` templates). Switching to a `Follow Up` template automatically unchecks `Attach PDF` and restores it when switching back.
+  - Custom **`Test to:`** box for test emails (never marks anyone sent), split **Review & Confirm Live Send** dialog with per-recipient preview, attachment display, safety warning banner, **Re-roll wording**, and two-step **"Are you sure?"** confirmation.
+  - **Pause / Resume**, immediate **Stop**, randomized delays, daily cap, optional sound + popup **Alert when done**, live log, and append-only `sent_log.csv` duplicate protection (safe even if Excel locks `recruiters.csv`).
+- **Settings (`General` & `Extras & Support`)**:
+  - Isolated per-provider email & password slots (**Gmail**, **Outlook / 365**, **Proton Bridge**, **Proton SMTP**) with domain auto-detection, automatic password re-masking on switch, **Verify Connection**, and a floating **`✓ Settings saved`** toast popup.
+  - **`Extras & Support`** tab with direct contact info, quick guide shortcuts, GitHub links, and secret-free **Copy System Info**.
+- **Keyboard Shortcuts (`Ctrl+/`)**: `Ctrl+1–4` (switch views), `Ctrl+S` (save), `Ctrl+F` (search), `Ctrl+N` (add recruiter), `Ctrl+A` (select visible rows), `Ctrl+Z` (undo), `Esc` (clear selection), `F5` (reload CSV).
 
-## Features
-
-- **Personalized template** (`email_template.txt`): supports `{greeting}`, `{name}`, `{company}`, `{role}`, and `{sender_name}`.
-- **Auto time-of-day greeting**: switches automatically between `Good morning` (5am–12pm), `Good afternoon` (12pm–5pm), and `Good evening` (5pm–5am).
-- **PDF resume attachment**: automatically validates and attaches your resume.
-- **Safe workflow**:
-  - `--dry-run` (default): previews every rendered email without sending or needing email credentials.
-  - `--test`: emails **yourself** with `[TEST]` in the subject so you can verify formatting and the PDF attachment.
-  - `--send`: asks for confirmation (`yes`) before sending live.
-- **Duplicate protection**: updates `status` and `sent_at` in `recruiters.csv` **and** logs every send immediately to `sent_log.csv`. Re-running automatically skips anyone already emailed (even if Excel had `recruiters.csv` locked or you pressed `Ctrl+C` mid-run).
-- **Spam-safety throttling**: waits a random delay between emails and enforces a daily send cap across multiple runs on the same day.
+---
 
 ## 1. Connect Your Email Provider
 
 ### Option A: Gmail (SMTP SSL · `smtp.gmail.com:465`)
-1. Open your Google Account security settings: <https://myaccount.google.com/security>
-2. Turn on **2-Step Verification** if it isn't already enabled.
-3. Go to **App passwords**: <https://myaccount.google.com/apppasswords>
-4. Enter an app name (e.g., `OutReach`) and click **Create**.
-5. Copy the 16-character password shown (spaces are fine — the app strips them automatically).
+1. Open Google Account security: <https://myaccount.google.com/security> and turn on **2-Step Verification**.
+2. Open **App passwords**: <https://myaccount.google.com/apppasswords>.
+3. Enter an app name (e.g. `OutReach`), click **Create**, and paste the 16-character password into **Settings → Gmail** (spaces are stripped automatically).
 
-> **Note:** If you use a school or work Google Workspace account and don't see App Passwords, your admin may have disabled them.
+> **Note:** Some school/work Google Workspace admins disable App Passwords.
 
 ### Option B: Outlook / Hotmail / Microsoft 365 (OAuth 2.0 PKCE + Microsoft Graph)
 Microsoft retired standard SMTP passwords and App Passwords, so OutReach connects securely via browser OAuth 2.0 (`Mail.Send`) and saves sent messages straight to your Outlook **Sent Items** folder.
-1. Open Microsoft Entra App Registrations (<https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade>) and click **+ New registration**.
+1. Open [Microsoft Entra App Registrations](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) and click **+ New registration**.
 2. Choose **Accounts in any organizational directory and personal Microsoft accounts**, set Redirect URI platform to **Public client/native (mobile & desktop)** with URI `http://localhost`, and click **Register** (no client secret required).
 3. Copy the **Application (client) ID** into **Settings → Outlook / 365** (or `OUTLOOK_CLIENT_ID` in `.env`).
 4. Click **Sign in with Microsoft** (or run `python send_emails.py --outlook-login`). Your refresh token stays strictly local in `.outlook_token.json` (gitignored).
@@ -61,61 +87,25 @@ Microsoft retired standard SMTP passwords and App Passwords, so OutReach connect
 
 ### Option C: Proton Mail *(paid plans only)*
 Free Proton accounts do not support SMTP. On a paid plan, pick either:
-- **Proton Mail Bridge** (`proton_bridge`, any paid plan): install and keep [Proton Mail Bridge](https://proton.me/mail/bridge) open locally (`127.0.0.1:1025`, `STARTTLS`), then copy the **Bridge-generated password** from *Mailbox details* (not your main Proton password). Local loopback self-signed TLS is handled automatically (or set `SMTP_CA_CERT` in `.env` to pin Bridge's exported `cert.pem`).
+- **Proton Mail Bridge** (`proton_bridge`, any paid plan): install and keep [Proton Mail Bridge](https://proton.me/mail/bridge) open locally (`127.0.0.1:1025`, `STARTTLS`), then copy the **Bridge-generated password** from *Mailbox details* (not your main Proton login password). Local loopback self-signed TLS is handled automatically (or set `SMTP_CA_CERT` in `.env` to pin Bridge's exported `cert.pem`).
 - **Proton SMTP Token** (`proton_smtp`, paid custom-domain plans): no desktop Bridge needed — connects to `smtp.protonmail.ch:587` (`STARTTLS`). Create a token under *Proton Settings → All settings → IMAP/SMTP → SMTP tokens*.
 
-## 2. Configure `.env`
+---
 
-Copy `.env.example` to `.env` (in PowerShell):
+## 2. CLI Usage (`send_emails.py`)
+
+Both the desktop app and CLI share the exact same `.env`, `recruiters.csv`, `email_template.txt`, `templates/`, and `sent_log.csv`.
 
 ```powershell
-Copy-Item .env.example .env
-```
-
-Open `.env` and fill in:
-- `GMAIL_ADDRESS` — your Gmail address
-- `GMAIL_APP_PASSWORD` — your 16-character App Password
-- `SENDER_NAME` — your full name
-- `RESUME_PATH` — path to your PDF resume (e.g. `resume.pdf` placed inside this folder)
-
-## 3. Add Your Resume, Template & Recruiters
-
-1. Drop your PDF resume into this folder (matching `RESUME_PATH` in `.env`, default `resume.pdf`).
-2. Edit `email_template.txt` with your preferred subject line and message.
-   - Keep `Subject: ...` on the very first line.
-   - Available placeholders: `{greeting}`, `{name}`, `{company}`, `{role}`, `{sender_name}`.
-3. Edit `recruiters.csv` (in Excel, Google Sheets exported as CSV, or any text editor):
-   - Required columns: `name`, `email`, `company`
-   - Optional columns: `role` (falls back to `DEFAULT_ROLE` if blank), `linkedin`, `notes`, `status`, `sent_at`
-   - Set `status` to `skip` to hold a row back, or `replied` to record a response (both are skipped during sends).
-   - Replace the two `@example.com` sample rows with real contacts (`--send` automatically skips `@example.com`).
-   - Close `recruiters.csv` in Excel before running `--send` so the script can write back `status` and `sent_at`.
-
-## 4. Run the Script
-
-### Preview all emails (safe dry run)
-```powershell
+# Preview rendered emails safely (default dry run — no credentials needed)
 python send_emails.py
-```
 
-### Send a test email to yourself
-```powershell
+# Send 1 test email to yourself with [TEST] in the subject
 python send_emails.py --test
-```
-Check your inbox to verify the wording, greeting, sender name, and attached PDF.
 
-### Send live emails
-Start small on your first run if you'd like (e.g., first 5 recruiters):
-```powershell
+# Send live emails (starts with interactive confirmation)
 python send_emails.py --send --limit 5
 ```
-
-Send up to your daily cap (`DAILY_LIMIT` in `.env`, default `30`):
-```powershell
-python send_emails.py --send
-```
-
-## Useful Options
 
 | Flag | Description |
 | --- | --- |
@@ -124,19 +114,29 @@ python send_emails.py --send
 | `--test-to addr@example.com` | Send the test email to a different address |
 | `--test-row 2` | Preview/test using the 2nd pending recruiter |
 | `--send` | Send emails to pending recruiters |
+| `--auto-template` | Auto-use `templates/founder_eng.txt` for Founders/CTOs/Eng leaders |
 | `--limit 10` | Cap how many emails send in this single run |
 | `--daily-limit 25` | Override `DAILY_LIMIT` for today |
 | `--min-delay 30 --max-delay 75` | Override random delay range (seconds) |
 | `--greeting "Hello"` | Override automatic time-of-day greeting |
 | `--resume path/to/cv.pdf` | Override `RESUME_PATH` |
 | `--no-attachment` | Send without attaching a PDF |
-| `--ignore-log` | Only skip rows marked `sent` in CSV (ignore `sent_log.csv`) |
+| `--plain-only` | Send `text/plain` only (omit clean sans-serif HTML part) |
+| `--ignore-log` | Only check CSV `status`; ignore `sent_log.csv` |
 | `--yes` | Skip the `Type 'yes'` confirmation prompt |
-| `--outlook-login` | Sign in to Outlook / Microsoft 365 via browser OAuth2 (saves `.outlook_token.json`) |
-| `--outlook-logout` | Remove the locally cached Outlook OAuth2 token |
+| `--outlook-login` | Sign in to Outlook / Microsoft 365 via browser OAuth2 |
+| `--outlook-logout` | Delete the locally cached `.outlook_token.json` token |
+
+---
 
 ## Deliverability Tips
 
-- Keep `DAILY_LIMIT` around **20–40/day** (especially on a newer Gmail account) so Gmail doesn't flag your account for bulk cold outreach.
-- Personal Gmail's hard sending limit is 500 emails/day across all sends, including replies.
-- Use `--test` whenever you edit `email_template.txt` or swap your resume PDF.
+- Keep `DAILY_LIMIT` around **20–40/day** (especially on a newer account) with randomized delays (`40–90s`).
+- Verify guessed addresses before sending to avoid hard bounces.
+- Always run **Send Test** after editing a template or swapping your PDF CV.
+
+---
+
+## Help & Support
+
+Found a bug, need help connecting your email, or have a suggestion? Email **gabrieliusuosis@gmail.com** or open an issue on [GitHub Issues](https://github.com/GabrieliusUosis/OutReach/issues). *(Please never attach `.env` or `.outlook_token.json` — they contain your private login credentials.)*

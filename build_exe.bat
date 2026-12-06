@@ -38,7 +38,9 @@ if errorlevel 1 (
 
 echo.
 echo Building dist\OutReach.exe (your private .env, recruiters.csv, and PDFs are NOT bundled)...
-%PY_CMD% -m PyInstaller --clean --noconfirm OutReach.spec
+REM Put temporary build cache in %TEMP% to avoid OneDrive file-sync locks
+set "WORK_DIR=%TEMP%\outreach_pyi_build"
+%PY_CMD% -m PyInstaller --clean --noconfirm --workpath "%WORK_DIR%" --distpath "%~dp0dist" OutReach.spec
 if errorlevel 1 (
     echo.
     echo [ERR] PyInstaller build failed.

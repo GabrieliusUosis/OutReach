@@ -22,6 +22,9 @@ if tpl_dir.is_dir():
 ico_path = root / "assets" / "outreach.ico"
 if ico_path.is_file():
     datas.append((str(ico_path), "assets"))
+png_icon_path = root / "assets" / "outreach.png"
+if png_icon_path.is_file():
+    datas.append((str(png_icon_path), "assets"))
 
 a = Analysis(
     [str(root / "app.py")],
