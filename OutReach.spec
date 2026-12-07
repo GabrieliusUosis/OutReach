@@ -11,6 +11,8 @@ import os
 import sys
 from pathlib import Path
 
+from PyInstaller.utils.hooks import collect_submodules
+
 root = Path(SPECPATH).resolve()
 
 datas = [
@@ -44,6 +46,7 @@ a = Analysis(
         "mail_providers",
         "send_emails",
         "welcome_wizard",
+        *collect_submodules("gui"),
     ],
     hookspath=[],
     hooksconfig={},
