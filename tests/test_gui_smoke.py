@@ -63,6 +63,53 @@ class DesktopAppSmokeTest(unittest.TestCase):
                 self.app.close_welcome_wizard()
                 self.root.update()
 
+    def badge(self, iid):
+        return self.app.rec_tree.set(iid, "status")
+
+    def pill_text(self, key):
+        return self.app.filter_pills[key].button.cget("text")
+
+    def test_application_stages(self):
+        app = self.app
+        first = app.rec_tree.get_children()[0]
+        idx = int(first)
+        status_col = app.csv_col_map["status"]
+        sent_at_col = app.csv_col_map["sent_at"]
+        original = (app.csv_rows[idx][status_col], app.csv_rows[idx][sent_at_col])
+        self.addCleanup(self._restore_row, idx, original)
+
+        app.csv_rows[idx][sent_at_col] = "2026-12-01 09:00:00"
+        app.rec_tree.selection_set(first)
+        app.set_stage_selected("interview")
+        self.root.update()
+        self.assertEqual(app.csv_rows[idx][status_col], "interview")
+        self.assertEqual(self.badge(first), "Interview")
+        self.assertEqual(self.pill_text("Interview"), "Interview (1)")
+        self.assertEqual(app.filter_pills["Interview"].winfo_manager(), "pack")  # pill is shown
+
+        # Never offered for sending, even when picked by hand.
+        app.var_send_scope.set("selected")
+        app.selected_send_indices = {idx}
+        pending, skipped, _ = app._compute_send_targets()
+        self.assertEqual(pending, [])
+        self.assertIn("interview", skipped[0][2])
+
+        app.rec_tree.selection_set(first)
+        app.set_stage_selected("")
+        self.root.update()
+        # It had been emailed, so clearing the stage goes back to "sent".
+        self.assertEqual(app.csv_rows[idx][status_col], "sent")
+        self.assertEqual(self.pill_text("Interview"), "Interview (0)")
+        self.assertEqual(app.filter_pills["Interview"].winfo_manager(), "")  # hidden again
+
+    def _restore_row(self, idx, original):
+        app = self.app
+        app.csv_rows[idx][app.csv_col_map["status"]], app.csv_rows[idx][app.csv_col_map["sent_at"]] = original
+        app.var_send_scope.set("all")
+        app.selected_send_indices = set()
+        app.refresh_all_indicators()
+        self.root.update()
+
 
 if __name__ == "__main__":
     unittest.main()

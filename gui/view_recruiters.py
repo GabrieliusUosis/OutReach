@@ -5,7 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import ttk
 
-from gui.constants import AUDIENCE_OPTIONS, OPTIONAL_FILTER_PILLS, PRIMARY_FILTER_PILLS
+from gui.constants import AUDIENCE_OPTIONS, OPTIONAL_FILTER_PILLS, PRIMARY_FILTER_PILLS, STAGES
 from gui.widgets import Card, FlatButton
 
 
@@ -68,6 +68,9 @@ class RecruitersViewMixin:
         self.btn_skip_rec = FlatButton(toolbar, "Skip", self.toggle_skip_selected, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(8), pady=self._s(3))
         self.btn_skip_rec.pack(side="right", padx=(0, self._s(5)))
         self._tip(self.btn_skip_rec, "Hold back / un-skip selected row(s) during sends")
+        self.btn_stage_rec = FlatButton(toolbar, "Stage ▾", self._popup_stage_menu, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(8), pady=self._s(3))
+        self.btn_stage_rec.pack(side="right", padx=(0, self._s(5)))
+        self._tip(self.btn_stage_rec, "Mark selected row(s) as Interview, Offer, Rejected or No response (never emailed again)")
         self.btn_replied_rec = FlatButton(toolbar, "★ Replied", self.toggle_replied_selected, t, variant="replied", font_spec=(self.ui_font, 8, "bold"), padx=self._s(8), pady=self._s(3))
         self.btn_replied_rec.pack(side="right", padx=(0, self._s(5)))
         self._tip(self.btn_replied_rec, "Toggle Replied status (always skipped during sends)")
@@ -151,6 +154,9 @@ class RecruitersViewMixin:
         self.rec_tree.tag_configure("ready", background=t["surface"], foreground=t["text"])
         self.rec_tree.tag_configure("sent", background=t["sent_row_bg"], foreground=t["sent_row_fg"])
         self.rec_tree.tag_configure("replied", background=t["replied_row_bg"], foreground=t["replied"])
+        self.rec_tree.tag_configure("interview", background=t["interview_row_bg"], foreground=t["interview"])
+        self.rec_tree.tag_configure("offer", background=t["success_bg"], foreground=t["success"])
+        self.rec_tree.tag_configure("closed", background=t["skip_row_bg"], foreground=t["skip_row_fg"])
         self.rec_tree.tag_configure("followup", background=t["followup_row_bg"], foreground=t["followup"])
         self.rec_tree.tag_configure("skip", background=t["skip_row_bg"], foreground=t["skip_row_fg"])
         self.rec_tree.tag_configure("failed", background=t["failed_row_bg"], foreground=t["danger"])
@@ -179,6 +185,12 @@ class RecruitersViewMixin:
         self.rec_menu = tk.Menu(self.root, tearoff=0, bg=t["surface"], fg=t["text"], activebackground=t["primary"], activeforeground="#FFFFFF", font=(self.ui_font, 9))
         self.rec_menu.add_command(label="Edit Recruiter", command=self.edit_selected_recruiter)
         self.rec_menu.add_command(label="Toggle Replied (★)", command=self.toggle_replied_selected)
+        self.stage_menu = tk.Menu(self.rec_menu, tearoff=0, bg=t["surface"], fg=t["text"], activebackground=t["primary"], activeforeground="#FFFFFF", font=(self.ui_font, 9))
+        for stage_value, stage_label, _tag in STAGES[1:]:
+            self.stage_menu.add_command(label=stage_label, command=lambda v=stage_value: self.set_stage_selected(v))
+        self.stage_menu.add_separator()
+        self.stage_menu.add_command(label="Clear stage", command=lambda: self.set_stage_selected(""))
+        self.rec_menu.add_cascade(label="Set Stage", menu=self.stage_menu)
         self.rec_menu.add_command(label="Toggle Skip", command=self.toggle_skip_selected)
         self.rec_menu.add_command(label="Reset Status", command=self.reset_selected_status)
         self.rec_menu.add_separator()

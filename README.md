@@ -61,9 +61,9 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
 - **5-Step Welcome & Setup Wizard**: Plain-English overview & local-privacy explanation, Terms & Conditions gate, 6 industry field profiles with tailored email-finding tips (`STEM & Tech`, `Finance & Consulting`, `Business & Marketing`, `Creative & Media`, `Healthcare & Science`, `Law, Policy & Other`), quick profile + provider setup, and a 4-step tour (reopen anytime via **Welcome Guide** in the bottom-left sidebar).
 - **Header Status Bar**: Clickable status pills (active provider → Settings, `PDF` → Open PDF, `Ready` & `Follow-up` → filtered table, `Today` → Sent History) plus a **☀ Light / ☾ Dark** toggle saved to `.env`.
 - **Recruiters Tab**:
-  - Live-count filter pills (`All`, `Ready`, `No Email`, `Follow-up`, `Sent`, `Replied`, plus `Skipped`/`Failed`/`Issues` when present) and an audience toggle (`Everyone` · `Recruiters` · `Founders / Eng`).
+  - Live-count filter pills (`All`, `Ready`, `No Email`, `Follow-up`, `Sent`, `Replied`, plus `Interview`/`Offer`/`Rejected`/`No response`/`Skipped`/`Failed`/`Issues` when present) and an audience toggle (`Everyone` · `Recruiters` · `Founders / Eng`).
   - Already-emailed contacts appear **greyed out (`✓ Sent`)** with a **Hide sent** checkbox.
-  - Mark responses with **★ Replied** (`replied` rows are always skipped by both the app and CLI), separate **Their Title** from **Target Role** and private **Notes**, and click **↗ Open** for LinkedIn URLs.
+  - Mark responses with **★ Replied**, and track how each application went with **Stage ▾** (Interview, Offer, Rejected, No response; also in the right-click menu and the contact editor). Contacts at any of these stages are always skipped by both the app and CLI. **Their Title**, **Target Role** and private **Notes** are kept separate; click **↗ Open** for LinkedIn URLs.
   - Automatic **`Follow up (Nd)`** badge highlights unanswered contacts after `FOLLOWUP_DAYS` (default `7`) with a **1-click `Queue Follow-ups (N) →`** button that selects all due contacts, switches to the **Follow Up** template, and auto-unchecks the PDF attachment.
   - **Import / Paste** directly from Excel/Google Sheets/CSV, or LinkedIn's `Connections.csv` export (Settings → Data privacy → Get a copy of your data → Connections), with automatic duplicate skipping, column sorting, **Undo ↩ (`Ctrl+Z`)**, and easy unselection (**`Clear`**, click empty space, `Escape`, or right-click).
 - **Templates Tab & Multiple CVs**:
@@ -76,7 +76,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - **Placeholder guard**: catches forgotten `[Company]`, `<insert name>`, `TODO`, `TBD`, `FIXME`, `XXX`, or stray `{braces}` (while ignoring valid `[[option A|option B]]` variations).
   - **Bounce-typo checker**: flags suspicious addresses like `@gamil.com`, `@gmial.com`, `@outlok.com`, `@protonmial.com`, `.con`, `.co.u`, double dots (`..`), trailing dots, or stray spaces — with suggested fixes.
 - **Send Tab**:
-  - Send to **All ready recruiters**, **Selected rows only** (with opt-in follow-up resend while keeping `replied` & `skip` rows protected), or **1-click `Queue Follow-ups`**.
+  - Send to **All ready recruiters**, **Selected rows only** (with opt-in follow-up resend while keeping `replied`, other stage & `skip` rows protected), or **1-click `Queue Follow-ups`**.
   - **Auto-match by title** automatically sends `Founder Eng` to Founders/CTOs/CEOs/Engineering leaders and your chosen template to recruiters (pauses on `Follow Up` templates). Switching to a `Follow Up` template automatically unchecks `Attach PDF` and restores it when switching back.
   - Custom **`Test to:`** box for test emails (never marks anyone sent), split **Review & Confirm Live Send** dialog with per-recipient preview, attachment display, safety warning banner, **Re-roll wording**, and two-step **"Are you sure?"** confirmation.
   - **Pause / Resume**, immediate **Stop**, randomized delays, daily cap, optional sound + popup **Alert when done**, live log, and append-only `sent_log.csv` duplicate protection (safe even if Excel locks `recruiters.csv`).
@@ -204,10 +204,10 @@ UTF-8 CSV with a header row. Header names are matched case-insensitively, and an
 | `role` | | The role you are asking about (falls back to `DEFAULT_ROLE`) |
 | `linkedin` | | Profile URL |
 | `notes` | | Private notes, never sent |
-| `status` | added if missing | blank, `sent`, `replied`, `skip` or `failed` |
+| `status` | added if missing | blank, `sent`, `failed`, `skip`, or an application stage: `replied`, `interview`, `offer`, `rejected`, `no response` (case doesn't matter; `no_response` also works) |
 | `sent_at` | added if missing | When the last email was sent, `YYYY-MM-DD HH:MM:SS` |
 
-Rows marked `sent`, `replied` or `skip`, rows with an invalid address, and duplicate addresses are never emailed. Placeholder `@example.com` addresses are allowed in previews and test sends but never in a live send.
+Rows marked `sent`, `skip` or any application stage (`replied`, `interview`, `offer`, `rejected`, `no response`), rows with an invalid address, and duplicate addresses are never emailed. Placeholder `@example.com` addresses are allowed in previews and test sends but never in a live send.
 
 ### `sent_log.csv` (send history)
 

@@ -66,6 +66,7 @@ class TasksMixin:
             self.btn_import_rec,
             self.btn_edit_rec,
             self.btn_replied_rec,
+            self.btn_stage_rec,
             self.btn_skip_rec,
             self.btn_reset_rec,
             self.btn_del_rec,

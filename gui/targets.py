@@ -55,12 +55,12 @@ class TargetsMixin:
             title = row[title_col].strip() if title_col else ""
             role = (row[role_col].strip() if role_col else "") or default_role
             status = row[c["status"]].strip()
-            status_lower = status.lower()
+            status_lower = core.normalize_status(status)
             email_lower = email.lower()
             label = email or name or f"row {csv_line}"
 
-            if status_lower == "replied":
-                skipped.append((csv_line, label, "already marked 'replied'"))
+            if core.is_stage_status(status_lower):
+                skipped.append((csv_line, label, f"already marked '{status_lower}'"))
                 continue
             if status_lower == "skip":
                 skipped.append((csv_line, label, "marked 'skip' (un-skip in Recruiters to send)"))
@@ -277,7 +277,7 @@ class TargetsMixin:
             name = row[c["name"]].strip() or "(No name)"
             company = row[c["company"]].strip() or "(No company)"
             email = row[c["email"]].strip()
-            suffix = f"  [{badge}]" if bucket in ("Sent", "Replied", "Follow-up") else ""
+            suffix = f"  [{badge}]" if bucket not in ("Ready", "Failed", "Missing Email", "Issues") else ""
             options.append(f"{name} — {company} <{email}>{suffix}")
             self.preview_indices.append(idx)
 
