@@ -1,0 +1,14 @@
+Package: outreach
+Version: @VERSION@
+Section: mail
+Priority: optional
+Architecture: amd64
+Installed-Size: @SIZE@
+Depends: libc6 (>= 2.35), libx11-6, libxft2, libfontconfig1
+Recommends: libsecret-tools
+Maintainer: Gabrielius Uosis <gabrieliusuosis@gmail.com>
+Homepage: https://github.com/GabrieliusUosis/OutReach
+Description: Send personalised emails to recruiters from your own account
+ A local desktop app for emailing recruiters: contacts, templates, follow-ups
+ and reply checking, sent from Gmail, Outlook or Proton Mail. Everything stays
+ on your computer; libsecret-tools lets it keep your password in the keyring.

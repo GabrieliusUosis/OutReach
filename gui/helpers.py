@@ -405,18 +405,37 @@ def is_founder_or_eng_title(title: str) -> bool:
     return core.is_founder_or_eng_title(title)
 
 
+def _documents_dir() -> Path:
+    """The user's Documents folder; on Linux the one named in ~/.config/user-dirs.dirs (it may be translated)."""
+    home = Path.home()
+    if sys.platform.startswith("linux"):
+        config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "user-dirs.dirs"
+        try:
+            for line in config.read_text(encoding="utf-8").splitlines():
+                if line.strip().startswith("XDG_DOCUMENTS_DIR="):
+                    value = line.split("=", 1)[1].strip().strip('"').replace("$HOME", str(home))
+                    if value and Path(value) != home:
+                        return Path(value)
+        except (OSError, UnicodeDecodeError):
+            pass
+    return home / "Documents"
+
+
 def get_default_base_dir() -> Path:
     """Return writable workspace folder (next to OutReach.exe when frozen, else the project folder).
 
-    A macOS .app bundle is read-only once signed (and may run from a translocated
-    or disk-image path), so the packaged Mac app keeps its files in ~/Documents/OutReach.
+    Some packaged apps can't write beside themselves, so they keep their files in Documents/OutReach:
+    a macOS .app bundle (read-only once signed, and may run from a translocated or disk-image path),
+    the Linux AppImage (runs from a read-only mount) and the Linux .deb (installed in /opt).
     """
     if getattr(sys, "frozen", False):
-        if sys.platform == "darwin":
-            mac_dir = Path.home() / "Documents" / "OutReach"
-            mac_dir.mkdir(parents=True, exist_ok=True)
-            return mac_dir
-        return Path(sys.executable).resolve().parent
+        exe_dir = Path(sys.executable).resolve().parent
+        packaged_linux = sys.platform.startswith("linux") and (bool(os.environ.get("APPIMAGE")) or not os.access(exe_dir, os.W_OK))
+        if sys.platform == "darwin" or packaged_linux:
+            docs_dir = _documents_dir() / "OutReach"
+            docs_dir.mkdir(parents=True, exist_ok=True)
+            return docs_dir
+        return exe_dir
     # Running from source: the project folder (where app.py is), not this gui/ package.
     return Path(__file__).resolve().parent.parent
 
