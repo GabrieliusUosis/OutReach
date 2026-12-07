@@ -1187,7 +1187,7 @@ class OutreachApp(
 
 
 def main() -> int:
-    root = tk.Tk()
+    root = tk.Tk(className=APP_NAME)  # the window class Linux desktops match to the menu entry
     OutreachApp(root)
     root.mainloop()
     return 0

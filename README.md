@@ -34,7 +34,11 @@ No cloud servers, no subscriptions, no accounts, and no tracking. Your contacts,
 
 ### Option 1b: macOS & Linux Apps
 - **Mac (macOS 11+):** download **`OutReach-macOS.zip`** for Apple Silicon (M1 and later) or **`OutReach-macOS-Intel.zip`** for Intel Macs from the [Latest Release](https://github.com/GabrieliusUosis/OutReach/releases/latest) (not sure which? Apple menu → **About This Mac** shows *Chip: Apple M…* or *Processor: …Intel…*), unzip it and drag **`OutReach.app`** into Applications. On first open, if macOS says it can't verify the developer, click **Done**, then **System Settings → Privacy & Security → Open Anyway**. Your files live in `Documents/OutReach`.
-- **Linux (x86_64, glibc 2.35+):** download **`OutReach-linux-x86_64.tar.gz`**, extract it into its own folder with `tar -xzf OutReach-linux-x86_64.tar.gz`, then run `./OutReach`.
+- **Linux (x86_64, glibc 2.35+: Ubuntu 22.04+, Debian 12+, Fedora 36+):** from the [Latest Release](https://github.com/GabrieliusUosis/OutReach/releases/latest), pick one:
+  - **Ubuntu / Debian:** download **`outreach_…_amd64.deb`** and install it with `sudo apt install ./outreach_*_amd64.deb`. Open **OutReach** from your app menu, or run `outreach`. Remove it with `sudo apt remove outreach`.
+  - **Any distribution:** download **`OutReach-x86_64.AppImage`**, make it executable (`chmod +x OutReach-x86_64.AppImage`) and double-click it. If it won't start, install FUSE (`sudo apt install fuse3`).
+  - Both keep your files in `Documents/OutReach` and show up with an icon. Install `libsecret-tools` so your email password goes in the [system keyring](#where-your-password-is-kept).
+  - **`OutReach-linux-x86_64.tar.gz`** is the plain program: extract it into its own folder and run `./OutReach`. Its files stay beside it, so if you switch to the `.deb` or AppImage, move them into `Documents/OutReach`.
 
 ### Option 2: Run from Source (Python 3.12+)
 Clone or download this repository, then double-click **`launch_app.bat`** (or run `python app.py` in PowerShell). On a fresh clone, `recruiters.csv` is auto-created from `recruiters.example.csv`.
@@ -184,8 +188,8 @@ Everything OutReach knows lives in plain files in one **data folder**. The deskt
 | How you run OutReach | Data folder |
 | --- | --- |
 | From source (`python app.py` / `send_emails.py`) | The repository folder |
-| `OutReach.exe` (Windows) or `OutReach` (Linux) | The folder the app file is in |
-| `OutReach.app` (macOS) | `~/Documents/OutReach` |
+| `OutReach.exe` (Windows) or the `OutReach` program from the Linux `.tar.gz` | The folder the app file is in |
+| `OutReach.app` (macOS), the Linux AppImage or the `.deb` | `~/Documents/OutReach` (on Linux, your Documents folder in your language) |
 
 **Settings → Extras & Support → Open Data Folder** opens it. **Back Up Data…** saves your contacts, templates, sent log, PDFs and settings into one zip file, along with any of those you use from other folders. Passwords are never in a backup (they're in the keychain, or blanked in the backed-up `.env`) and the Outlook sign-in is left out, so a backup is safe to keep in cloud storage. To restore, unzip it into the data folder. On the same computer your saved password is still in the keychain; on a new one, enter it again in Settings.
 

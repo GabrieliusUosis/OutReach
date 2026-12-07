@@ -194,6 +194,73 @@ class DataFolderTests(unittest.TestCase):
         self.assertTrue((base / "app.py").is_file(), base)
         self.assertTrue((base / "send_emails.py").is_file(), base)
 
+    def _frozen_base_dir(self, tmp, platform, *, appimage="", writable=True, user_dirs=None):
+        """get_default_base_dir() for a packaged app whose program lives in tmp/app, with home at tmp/home."""
+        import os
+        from unittest import mock
+
+        home = Path(tmp) / "home"
+        exe_dir = Path(tmp) / "app"
+        exe_dir.mkdir(exist_ok=True)
+        if user_dirs is not None:
+            (home / ".config").mkdir(parents=True, exist_ok=True)
+            (home / ".config" / "user-dirs.dirs").write_text(user_dirs, encoding="utf-8")
+        env = {k: v for k, v in os.environ.items() if k not in ("APPIMAGE", "XDG_CONFIG_HOME")}
+        if appimage:
+            env["APPIMAGE"] = appimage
+        real_access = os.access
+        with mock.patch.object(helpers.sys, "frozen", True, create=True), \
+                mock.patch.object(helpers.sys, "executable", str(exe_dir / "OutReach")), \
+                mock.patch.object(helpers.sys, "platform", platform), \
+                mock.patch.object(helpers.Path, "home", return_value=home), \
+                mock.patch.dict(helpers.os.environ, env, clear=True), \
+                mock.patch.object(helpers.os, "access", lambda p, m: writable and real_access(p, m)):
+            return helpers.get_default_base_dir()
+
+    def test_packaged_apps_pick_a_writable_data_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, exe_dir = Path(tmp) / "home", (Path(tmp) / "app").resolve()
+            self.assertEqual(self._frozen_base_dir(tmp, "win32"), exe_dir)  # beside OutReach.exe
+            self.assertEqual(self._frozen_base_dir(tmp, "linux"), exe_dir)  # the plain .tar.gz binary
+            self.assertEqual(self._frozen_base_dir(tmp, "darwin"), home / "Documents" / "OutReach")
+            # The AppImage runs from a read-only mount and the .deb from /opt: both use Documents.
+            self.assertEqual(self._frozen_base_dir(tmp, "linux", appimage="/x/OutReach-x86_64.AppImage"), home / "Documents" / "OutReach")
+            self.assertEqual(self._frozen_base_dir(tmp, "linux", writable=False), home / "Documents" / "OutReach")
+            self.assertTrue((home / "Documents" / "OutReach").is_dir())
+
+    def test_linux_documents_folder_may_be_translated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp) / "home"
+            dirs = '# written by xdg-user-dirs-update\nXDG_DESKTOP_DIR="$HOME/Schreibtisch"\nXDG_DOCUMENTS_DIR="$HOME/Dokumente"\n'
+            self.assertEqual(self._frozen_base_dir(tmp, "linux", writable=False, user_dirs=dirs), home / "Dokumente" / "OutReach")
+            # Documents turned off (pointing at home itself): the usual folder name.
+            self.assertEqual(self._frozen_base_dir(tmp, "linux", writable=False, user_dirs='XDG_DOCUMENTS_DIR="$HOME/"\n'), home / "Documents" / "OutReach")
+
+
+class LinuxPackagingTests(unittest.TestCase):
+    ROOT = Path(__file__).resolve().parent.parent / "packaging" / "linux"
+
+    def test_menu_entry(self):
+        import configparser
+
+        entry = configparser.ConfigParser(interpolation=None)
+        entry.optionxform = str
+        entry.read(self.ROOT / "outreach.desktop", encoding="utf-8")
+        desktop = entry["Desktop Entry"]
+        self.assertEqual((desktop["Type"], desktop["Name"], desktop["Exec"], desktop["Icon"]), ("Application", "OutReach", "outreach", "outreach"))
+        self.assertEqual(desktop["Terminal"], "false")
+        from welcome_wizard import APP_NAME
+        self.assertEqual(desktop["StartupWMClass"], APP_NAME)  # matches tk.Tk(className=APP_NAME) in app.py
+
+    def test_icon_and_control_file(self):
+        png = (self.ROOT / "outreach.png").read_bytes()
+        self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+        self.assertEqual((int.from_bytes(png[16:20], "big"), int.from_bytes(png[20:24], "big")), (256, 256))
+        control = (self.ROOT / "control").read_text(encoding="utf-8")
+        for field in ("Package: outreach", "Version: @VERSION@", "Architecture: amd64", "Installed-Size: @SIZE@", "Maintainer:", "Description:"):
+            self.assertIn(field, control)
+        self.assertTrue(control.endswith("\n"))  # dpkg-deb needs the final newline
+
 
 class UrlTests(unittest.TestCase):
     def test_adds_https_and_rejects_other_schemes(self):

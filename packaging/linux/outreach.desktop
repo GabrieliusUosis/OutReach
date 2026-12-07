@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=OutReach
+GenericName=Email Outreach
+Comment=Send personalised emails to recruiters from your own email account
+Exec=outreach
+Icon=outreach
+Terminal=false
+Categories=Office;Network;Email;
+Keywords=email;recruiters;jobs;internships;outreach;
+StartupWMClass=OutReach
