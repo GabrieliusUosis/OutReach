@@ -85,10 +85,14 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - Custom **`Test to:`** box for test emails (never marks anyone sent), split **Review & Confirm Live Send** dialog with per-recipient preview, attachment display, safety warning banner, **Re-roll wording**, and two-step **"Are you sure?"** confirmation.
   - **Send-time check:** start a live batch late at night (9pm–7am) or at the weekend and OutReach suggests waiting until the next weekday at 9am, with an option to send anyway. It uses your computer's clock; turn it off in Settings if you email other time zones. The CLI prints the same warning before its `yes` prompt.
   - **Pause / Resume**, immediate **Stop**, randomized delays, daily cap, optional sound + popup **Alert when done**, live log, and append-only `sent_log.csv` duplicate protection (safe even if Excel locks `recruiters.csv`).
+- **Stats Tab** (worked out on your computer; nothing is uploaded):
+  - People emailed, **reply rate**, interviews and offers, and emails sent this week vs last.
+  - A chart of **emails sent per week** over the last 12 weeks (hover a week for first emails vs follow-ups).
+  - **Replies by company** and **by template** (the template of each person's first email), plus a count of contacts at each stage. *Replied* counts anyone who answered: Replied, Interview, Offer or Rejected.
 - **Settings (`General` & `Extras & Support`)**:
   - Isolated per-provider email & password slots (**Gmail**, **Outlook / 365**, **Proton Bridge**, **Proton SMTP**) with domain auto-detection, automatic password re-masking on switch, **Verify Connection**, and a floating **`✓ Settings saved`** toast popup.
   - **`Extras & Support`** tab with direct contact info, quick guide shortcuts, GitHub links, and secret-free **Copy System Info**.
-- **Keyboard Shortcuts (`Ctrl+/`)**: `Ctrl+1–4` (switch views), `Ctrl+S` (save), `Ctrl+F` (search), `Ctrl+N` (add recruiter), `Ctrl+A` (select visible rows), `Ctrl+Z` (undo), `Esc` (clear selection), `F5` (reload CSV).
+- **Keyboard Shortcuts (`Ctrl+/`)**: `Ctrl+1–5` (switch views; `Ctrl+5` is Stats), `Ctrl+S` (save), `Ctrl+F` (search), `Ctrl+N` (add recruiter), `Ctrl+A` (select visible rows), `Ctrl+Z` (undo), `Esc` (clear selection), `F5` (reload CSV).
 
 ---
 
@@ -236,7 +240,7 @@ Rows marked `sent`, `skip` or any application stage (`replied`, `interview`, `of
 
 ### `sent_log.csv` (send history)
 
-Append-only, one row per attempt, columns `timestamp,date,email,name,company,role,status,error`. Any address with a `sent` row is never emailed again (even if `recruiters.csv` is edited or locked by Excel), and the `date` column counts towards `DAILY_LIMIT`.
+Append-only, one row per attempt, columns `timestamp,date,email,name,company,role,status,error,template`. `template` names the template used (e.g. `Default`, `Founder Eng`) for the Stats tab; a log from before it existed gets the column added once, keeping every row. Any address with a `sent` row is never emailed again (even if `recruiters.csv` is edited or locked by Excel), and the `date` column counts towards `DAILY_LIMIT`.
 
 ### Templates (`email_template.txt`, `templates/*.txt`)
 
