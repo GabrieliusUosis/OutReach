@@ -640,6 +640,63 @@ class DesktopAppSmokeTest(unittest.TestCase):
         self.app.load_template_into_editor(silent_missing=True)
         self.app.var_attach_resume.set(attach)
 
+    def test_passwords_in_the_keychain(self):
+        from gui.helpers import read_env_dict
+        from tests.test_keychain import FakeKeychain
+
+        app = self.app
+        env_path = app.env_path
+        original = env_path.read_text(encoding="utf-8") if env_path.exists() else None
+
+        def restore():
+            app.keychain, app.keychain_problem = None, ""
+            if original is not None:
+                env_path.write_text(original, encoding="utf-8")
+            elif env_path.exists():
+                env_path.unlink()
+            app.load_settings()
+
+        self.addCleanup(restore)
+        # A password left in .env by an older version moves to the keychain when settings load.
+        env_path.write_text("EMAIL_PROVIDER=gmail\nGMAIL_ADDRESS=me@gmail.com\nGMAIL_APP_PASSWORD=abcd efgh ijkl mnop\nSENDER_NAME=Me\n", encoding="utf-8")
+        app.keychain = FakeKeychain()
+        app.load_settings()
+        self.assertEqual(app.keychain.saved, {"GMAIL_APP_PASSWORD": "abcdefghijklmnop"})
+        saved = read_env_dict(env_path)
+        self.assertEqual(saved["GMAIL_APP_PASSWORD"], "")
+        self.assertEqual((saved["GMAIL_ADDRESS"], saved["SENDER_NAME"]), ("me@gmail.com", "Me"))
+        self.assertIn("saved in the test keychain", env_path.read_text(encoding="utf-8"))
+        self.assertEqual(app.var_app_password.get(), "abcdefghijklmnop")  # read back from the keychain
+        self.assertIn("Saved in the test keychain, not in .env.", app.lbl_smtp_hint.cget("text"))
+
+        # Saving a new password updates the keychain; .env stays blank.
+        app.var_app_password.set("wxyz wxyz wxyz wxyz")
+        with mock.patch.object(app, "_show_toast") as toast:
+            self.assertTrue(app.save_settings())
+        self.assertEqual(app.keychain.saved, {"GMAIL_APP_PASSWORD": "wxyzwxyzwxyzwxyz"})
+        self.assertEqual(read_env_dict(env_path)["GMAIL_APP_PASSWORD"], "")
+        self.assertIn("password in the test keychain", toast.call_args.kwargs["subtitle"])
+        app.load_settings()
+        self.assertEqual(app.var_app_password.get(), "wxyzwxyzwxyzwxyz")
+
+        # Clearing the password removes it from the keychain too.
+        app.var_app_password.set("")
+        with mock.patch.object(app, "_show_toast"):
+            app.save_settings()
+        self.assertEqual(app.keychain.saved, {})
+
+        # A keychain that refuses: the password stays in .env, and Settings says why.
+        app.keychain = FakeKeychain(fail=True)
+        app.var_app_password.set("abcd abcd abcd abcd")
+        with mock.patch.object(app, "_show_toast") as toast:
+            self.assertTrue(app.save_settings())
+        self.assertEqual(read_env_dict(env_path)["GMAIL_APP_PASSWORD"], "abcdabcdabcdabcd")
+        self.assertNotIn("saved in the test keychain", env_path.read_text(encoding="utf-8"))
+        self.assertEqual(toast.call_args.kwargs.get("kind"), "warn")
+        self.assertIn("couldn't be used (locked)", app.lbl_smtp_hint.cget("text"))
+        app.load_settings()
+        self.assertEqual(app.var_app_password.get(), "abcdabcdabcdabcd")
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap

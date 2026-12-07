@@ -54,7 +54,7 @@ class SettingsViewMixin:
 
         self.settings_subtitle_lbl = tk.Label(
             left,
-            text="Stored locally in .env — shared directly with send_emails.py.",
+            text="Stored locally on this computer — shared directly with send_emails.py.",
             bg=t["bg"],
             fg=t["text_muted"],
             font=(self.ui_font, 8),
@@ -564,7 +564,7 @@ class SettingsViewMixin:
             self.settings_general_frame.pack(fill="both", expand=True)
             if not self.settings_actions_box.winfo_manager():
                 self.settings_actions_box.pack(side="right", pady=self._s(4))
-            self.settings_subtitle_lbl.configure(text="Stored locally in .env — shared directly with send_emails.py.")
+            self.settings_subtitle_lbl.configure(text="Stored locally on this computer — shared directly with send_emails.py.")
 
     def _copy_support_email(self) -> None:
         try:

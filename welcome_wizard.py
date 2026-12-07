@@ -701,7 +701,7 @@ class WelcomeOverlay(tk.Frame):
         tk.Label(b, text="Set up your profile & links", bg=t["surface"], fg=t["text"], font=(self.ui_font, 17, "bold"), anchor="w").pack(fill="x")
         tk.Label(
             b,
-            text="Anything you enter here is saved automatically into Settings (your local .env file). Every field can be changed later.",
+            text="Anything you enter here is saved automatically into Settings on this computer (passwords go in your system keychain, where there is one). Every field can be changed later.",
             bg=t["surface"],
             fg=t["text_muted"],
             font=(self.ui_font, 9),

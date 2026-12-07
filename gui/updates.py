@@ -90,7 +90,7 @@ class UpdatesMixin:
         try:
             data = read_env_dict(self.env_path)
             data.update(values)
-            write_env_file(self.env_path, data)
+            write_env_file(self.env_path, data, passwords_in=self._keychain_in_use())
         except OSError:
             pass  # not worth interrupting anyone over; it'll just check again next launch
 
