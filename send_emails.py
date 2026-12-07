@@ -36,6 +36,7 @@ from email.utils import formataddr, formatdate
 from pathlib import Path
 from typing import Iterable
 
+import domain_check  # noqa: E402
 from mail_providers import (  # noqa: E402
     AUTH_ERRORS,
     DEFAULT_OUTLOOK_CLIENT_ID,
@@ -1838,6 +1839,11 @@ def main(argv: list[str] | None = None) -> int:
                     f"{len(to_send)} would send now and {deferred_count} would wait for a later run/day."
                 )
 
+            domain_problems = (
+                dict((e.lower(), r) for e, r in domain_check.find_undeliverable(rec.email for rec in to_send))
+                if env_flag("CHECK_EMAIL_DOMAINS")
+                else {}
+            )
             for i, rec in enumerate(to_send, start=1):
                 s_tpl, b_tpl, tpl_used = pick_template(rec.title)
                 subj, body = render_email(
@@ -1861,6 +1867,8 @@ def main(argv: list[str] | None = None) -> int:
                 typo_warn = check_email_typo(rec.email)
                 if typo_warn:
                     print(f"[WARN]   {typo_warn}")
+                if rec.email.lower() in domain_problems:
+                    print(f"[WARN]   This email would bounce: {domain_problems[rec.email.lower()]} (skipped during --send)")
                 ph_hits = find_unfilled_placeholders(subj, body)
                 if ph_hits:
                     print(f"[WARN]   Possible unfilled placeholder(s): {', '.join(ph_hits[:4])}")
@@ -1966,6 +1974,18 @@ def main(argv: list[str] | None = None) -> int:
 
         if config.daily_limit > 100:
             print("[WARN] Daily limit > 100 can increase spam-filter risk for cold outreach.")
+
+        if env_flag("CHECK_EMAIL_DOMAINS"):
+            domain_problems = domain_check.find_undeliverable(rec.email for rec in to_send)
+            if domain_problems:
+                bad = {email.lower() for email, _ in domain_problems}
+                print(f"\nSkipping {len(bad)} address(es) that would bounce (set CHECK_EMAIL_DOMAINS=false to send anyway):")
+                for email, reason in domain_problems:
+                    print(f"[SKIP] {email}: {reason}")
+                to_send = [rec for rec in to_send if rec.email.lower() not in bad]
+                if not to_send:
+                    print("\nNo deliverable addresses left. Nothing was sent.")
+                    return 0
 
         sender_addr = config.effective_email_address
         print("\n" + "=" * 68)

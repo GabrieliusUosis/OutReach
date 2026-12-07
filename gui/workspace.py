@@ -234,6 +234,8 @@ class WorkspaceMixin:
         self.var_auto_check_replies.set(auto_replies not in ("false", "0", "no", "off"))
         warn_hours = self.env_data.get("WARN_OUTSIDE_WORK_HOURS", "true").strip().lower()
         self.var_warn_off_hours.set(warn_hours not in ("false", "0", "no", "off"))
+        check_domains = self.env_data.get("CHECK_EMAIL_DOMAINS", "true").strip().lower()
+        self.var_check_domains.set(check_domains not in ("false", "0", "no", "off"))
         auto_updates = self.env_data.get("CHECK_FOR_UPDATES", "true").strip().lower()
         self.var_auto_check_updates.set(auto_updates not in ("false", "0", "no", "off"))
         self._sync_provider_ui()
@@ -381,6 +383,7 @@ class WorkspaceMixin:
             "ONBOARDING_COMPLETED": "true" if self.onboarding_completed else "false",
             "AUTO_CHECK_REPLIES": "true" if self.var_auto_check_replies.get() else "false",
             "WARN_OUTSIDE_WORK_HOURS": "true" if self.var_warn_off_hours.get() else "false",
+            "CHECK_EMAIL_DOMAINS": "true" if self.var_check_domains.get() else "false",
             "CHECK_FOR_UPDATES": "true" if self.var_auto_check_updates.get() else "false",
         }
         for key in ("LAST_UPDATE_CHECK", "NOTIFIED_UPDATE_VERSION"):
