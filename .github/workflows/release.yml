@@ -168,6 +168,9 @@ jobs:
             All files (`.env`, `.outlook_token.json`, `recruiters.csv`, `sent_log.csv`, your CV PDFs) stay **100% locally** on your computer.
 
             ### Highlights
+            - **Notices replies automatically**: checks your inbox read-only (Gmail, Outlook, Proton Mail Bridge), marks people ★ Replied and stops their follow-ups
+            - **Application stages**: Interview, Offer, Rejected and No response, with filters and counts
+            - **LinkedIn import**: bring in your `Connections.csv` export in one step
             - Supports **Gmail** (App Password), **Outlook / Hotmail / Microsoft 365** (OAuth 2.0 PKCE + Microsoft Graph), and **Proton Mail** (Bridge & custom-domain SMTP token) with isolated per-provider credentials
             - Pre-send safety checks (forgot-attachment guard, `[placeholder]` / `TODO` guard, bounce-typo checker)
             - 1-click **Queue Follow-ups** + automatic PDF skip on Follow Up templates
