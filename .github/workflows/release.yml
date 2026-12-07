@@ -40,6 +40,15 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Check version.py matches the tag
+        if: github.ref_type == 'tag'
+        run: |
+          app_version=$(python -c "from version import __version__; print(__version__)")
+          if [ "v${app_version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::version.py says ${app_version} but the tag is ${GITHUB_REF_NAME}. Bump version.py before tagging."
+            exit 1
+          fi
+
       - name: Install Tk and a virtual display (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -48,7 +57,7 @@ jobs:
 
       - name: Verify syntax and Tk
         run: |
-          python -m compileall -q app.py send_emails.py mail_providers.py reply_check.py welcome_wizard.py gui
+          python -m compileall -q app.py send_emails.py mail_providers.py reply_check.py update_check.py version.py welcome_wizard.py gui
           python -m unittest discover -s tests -t .
           python -c "import tkinter; print('Tk', tkinter.TkVersion)"
 

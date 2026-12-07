@@ -42,6 +42,9 @@ Clone or download this repository, then double-click **`launch_app.bat`** (or ru
 ### Build `OutReach.exe` Yourself
 Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and never bundles `.env`, `.outlook_token.json`, `template_pdfs.json`, `recruiters.csv`, `sent_log.csv`, or `*.pdf`). Output: `dist\OutReach.exe`. On macOS or Linux, run `python3 -m pip install pyinstaller && python3 -m PyInstaller --noconfirm OutReach.spec` to get `dist/OutReach.app` or `dist/OutReach`.
 
+### Updating
+**Settings → Extras & Support → Check for Updates** tells you if a newer version is out and opens its download page. OutReach also checks once a week when it opens (untick *Check automatically once a week* to stop that). Updating never touches your contacts, templates or settings: just replace the app. Your version is shown in the same card, or run `python send_emails.py --version`.
+
 ---
 
 ## Screenshots
@@ -159,6 +162,7 @@ python send_emails.py --send --limit 5
 | `--check-replies` | Check your inbox (read-only) for replies and mark those contacts `replied` |
 | `--outlook-login` | Sign in to Outlook / Microsoft 365 via browser OAuth2 |
 | `--outlook-logout` | Delete the locally cached `.outlook_token.json` token |
+| `--version` | Print the OutReach version |
 
 ---
 
@@ -205,6 +209,8 @@ One `KEY=value` per line. Blank lines and lines starting with `#` are ignored; v
 | `ONBOARDING_COMPLETED` | `true` once the welcome wizard is finished | `false` |
 | `AUTO_CHECK_REPLIES` | Check for replies when the app opens and before queueing follow-ups (`true`/`false`) | `true` |
 | `IMAP_HOST`, `IMAP_PORT`, `IMAP_SECURITY` | Reply-check overrides (`IMAP_SECURITY` is `ssl` or `starttls`) | Gmail `imap.gmail.com:993` `ssl`; Bridge `127.0.0.1:1143` `starttls` |
+| `CHECK_FOR_UPDATES` | Check GitHub for a newer version once a week when the app opens (`true`/`false`) | `true` |
+| `LAST_UPDATE_CHECK`, `NOTIFIED_UPDATE_VERSION` | Set by the app so the weekly check runs once a week and mentions each new version once | — |
 
 ### `recruiters.csv` (contacts)
 
@@ -259,8 +265,9 @@ Found a bug, need help connecting your email, or have a suggestion? Email **gabr
 
 ## Privacy & Release Signing Policy
 
-- **Privacy:** OutReach does not collect telemetry, analytics, or personal data. It only connects over the network when you explicitly sign in, verify credentials, or send emails via your chosen provider (Gmail SMTP, Microsoft Graph, or Proton Mail).
+- **Privacy:** OutReach does not collect telemetry, analytics, or personal data. It only connects to your chosen email provider (Gmail, Microsoft Graph, or Proton Mail) when you sign in, verify credentials, send emails or check for replies. The update check asks GitHub's public API for the latest version number and sends nothing about you, your contacts or your settings; turn the weekly check off in Settings with *Check automatically once a week*.
 - **Automated Releases:** Official Windows `OutReach.exe` releases are built directly from this public repository by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) with a matching SHA-256 checksum (`OutReach.exe.sha256.txt`). Team roles: maintained solely by the repository owner (**Gabrielius Uosis**).
+- **Versioning:** the version lives in [`version.py`](version.py). Bump it before tagging a release: the release build stops if the tag (e.g. `v1.3.0`) doesn't match.
 - **Code Signing:** Pending free open-source code signing (e.g. SignPath Foundation); until enabled, release builds are published unsigned with SHA-256 checksums.
 
 ## License

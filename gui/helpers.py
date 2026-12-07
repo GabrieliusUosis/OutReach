@@ -359,8 +359,13 @@ def write_env_file(env_path: Path, data: dict[str, str]) -> None:
             f"USER_FIELD={format_env_value(data.get('USER_FIELD', 'stem'))}",
             f"ONBOARDING_COMPLETED={format_env_value(data.get('ONBOARDING_COMPLETED', 'false'))}",
             f"AUTO_CHECK_REPLIES={format_env_value(data.get('AUTO_CHECK_REPLIES', 'true'))}",
+            f"CHECK_FOR_UPDATES={format_env_value(data.get('CHECK_FOR_UPDATES', 'true'))}",
         ]
     )
+    # Bookkeeping for the weekly update check (only written once it has run).
+    for key in ("LAST_UPDATE_CHECK", "NOTIFIED_UPDATE_VERSION"):
+        if (data.get(key) or "").strip():
+            lines.append(f"{key}={format_env_value(data[key])}")
     # Optional IMAP overrides for reply checking (only written when set by hand).
     for key in ("IMAP_HOST", "IMAP_PORT", "IMAP_SECURITY"):
         if (data.get(key) or "").strip():

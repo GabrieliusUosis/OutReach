@@ -82,7 +82,8 @@ if sys.platform == "darwin":
         icon=str(icns_path) if icns_path.is_file() else None,
     )
     coll = COLLECT(exe, a.binaries, a.datas, strip=False, upx=False, name="OutReach")
-    app_version = os.environ.get("OUTREACH_VERSION", "0.0.0").lstrip("v")
+    sys.path.insert(0, SPECPATH)
+    from version import __version__ as app_version
     app = BUNDLE(
         coll,
         name="OutReach.app",

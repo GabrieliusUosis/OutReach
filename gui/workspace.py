@@ -232,6 +232,8 @@ class WorkspaceMixin:
         self.var_followup_days.set(self.env_data.get("FOLLOWUP_DAYS", str(core.DEFAULT_FOLLOWUP_DAYS)))
         auto_replies = self.env_data.get("AUTO_CHECK_REPLIES", "true").strip().lower()
         self.var_auto_check_replies.set(auto_replies not in ("false", "0", "no", "off"))
+        auto_updates = self.env_data.get("CHECK_FOR_UPDATES", "true").strip().lower()
+        self.var_auto_check_updates.set(auto_updates not in ("false", "0", "no", "off"))
         self._sync_provider_ui()
         self._update_settings_resume_hint()
         self._update_settings_limit_hint()
@@ -376,7 +378,11 @@ class WorkspaceMixin:
             "USER_FIELD": self.user_field,
             "ONBOARDING_COMPLETED": "true" if self.onboarding_completed else "false",
             "AUTO_CHECK_REPLIES": "true" if self.var_auto_check_replies.get() else "false",
+            "CHECK_FOR_UPDATES": "true" if self.var_auto_check_updates.get() else "false",
         }
+        for key in ("LAST_UPDATE_CHECK", "NOTIFIED_UPDATE_VERSION"):
+            if (self.env_data.get(key) or "").strip():
+                data[key] = self.env_data[key].strip()
         # Keep hand-set IMAP overrides for reply checking.
         for key in ("IMAP_HOST", "IMAP_PORT", "IMAP_SECURITY"):
             if (self.env_data.get(key) or "").strip():

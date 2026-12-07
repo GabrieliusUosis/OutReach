@@ -161,6 +161,96 @@ class DesktopAppSmokeTest(unittest.TestCase):
         app.undo_last_csv_action()
         self.assertEqual(app.csv_rows[0][c["status"]], "sent")
 
+    def _run_update_check(self, mode, info):
+        app = self.app
+        with mock.patch("gui.updates.check_for_update", return_value=info), \
+                mock.patch("gui.updates.messagebox") as box, \
+                mock.patch("gui.updates.webbrowser") as browser:
+            box.askyesno.return_value = True
+            app._start_update_check(mode)
+            deadline = time.time() + 5
+            while app._update_check_running and time.time() < deadline:
+                self.root.update()
+                time.sleep(0.02)
+            self.root.update()
+        self.assertFalse(app._update_check_running)
+        return box, browser
+
+    def test_check_for_updates(self):
+        from gui.helpers import read_env_dict
+        from update_check import UpdateInfo
+
+        app = self.app
+        env_path = app.env_path
+        had_env = env_path.exists()
+        original = env_path.read_text(encoding="utf-8") if had_env else None
+        saved_env = dict(app.env_data)
+
+        def restore():
+            app.env_data.clear()
+            app.env_data.update(saved_env)
+            if had_env:
+                env_path.write_text(original, encoding="utf-8")
+            elif env_path.exists():
+                env_path.unlink()
+
+        self.addCleanup(restore)
+        env_path.write_text("EMAIL_PROVIDER=gmail\nSENDER_NAME=Test Person\n", encoding="utf-8")
+        for key in ("LAST_UPDATE_CHECK", "NOTIFIED_UPDATE_VERSION"):
+            app.env_data.pop(key, None)
+
+        url = "https://github.com/GabrieliusUosis/OutReach/releases/tag/v9.0.0"
+        newer = UpdateInfo("1.2.0", "9.0.0", url)
+        current = UpdateInfo("1.2.0", "1.2.0", url)
+
+        # The button says when you're already up to date.
+        box, browser = self._run_update_check("manual", current)
+        box.showinfo.assert_called_once()
+        browser.open.assert_not_called()
+
+        # A newer version is offered, and saying yes opens the release page.
+        box, browser = self._run_update_check("auto", newer)
+        box.askyesno.assert_called_once()
+        browser.open.assert_called_once_with(url)
+        saved = read_env_dict(env_path)
+        self.assertEqual(saved.get("NOTIFIED_UPDATE_VERSION"), "9.0.0")
+        self.assertEqual(saved.get("LAST_UPDATE_CHECK"), dt.date.today().isoformat())
+        self.assertEqual(saved.get("SENDER_NAME"), "Test Person")  # the rest of .env is kept
+
+        # The weekly check doesn't nag about the same version twice, but the button still shows it.
+        box, _ = self._run_update_check("auto", newer)
+        box.askyesno.assert_not_called()
+        box, _ = self._run_update_check("manual", newer)
+        box.askyesno.assert_called_once()
+
+        # Already checked today, so the weekly check doesn't run again.
+        with mock.patch.object(app, "_start_update_check") as start:
+            app._auto_check_for_updates()
+        start.assert_not_called()
+
+        # Switching the weekly check off is saved straight away.
+        app.var_auto_check_updates.set(False)
+        app._on_auto_update_toggle()
+        self.assertEqual(read_env_dict(env_path).get("CHECK_FOR_UPDATES"), "false")
+        app.var_auto_check_updates.set(True)
+        app._on_auto_update_toggle()
+
+    def test_update_check_failure_only_shows_for_the_button(self):
+        from update_check import UpdateCheckError
+
+        app = self.app
+        for mode, shown in (("auto", False), ("manual", True)):
+            with self.subTest(mode=mode), \
+                    mock.patch("gui.updates.check_for_update", side_effect=UpdateCheckError("offline")), \
+                    mock.patch("gui.updates.messagebox") as box:
+                app._start_update_check(mode)
+                deadline = time.time() + 5
+                while app._update_check_running and time.time() < deadline:
+                    self.root.update()
+                    time.sleep(0.02)
+                self.root.update()
+                self.assertEqual(box.showerror.called, shown)
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap
