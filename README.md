@@ -149,6 +149,87 @@ python send_emails.py --send --limit 5
 
 ---
 
+## 3. Your Data Files & Formats
+
+Everything OutReach knows lives in plain files in one **data folder**. The desktop app and the CLI share them, and anything that reads or writes them (including any future rewrite) must keep these formats.
+
+| How you run OutReach | Data folder |
+| --- | --- |
+| From source (`python app.py` / `send_emails.py`) | The repository folder |
+| `OutReach.exe` (Windows) or `OutReach` (Linux) | The folder the app file is in |
+| `OutReach.app` (macOS) | `~/Documents/OutReach` |
+
+| File | Purpose | Private? |
+| --- | --- | --- |
+| `.env` | Settings and email credentials | 🔒 Yes |
+| `.outlook_token.json` | Outlook / Microsoft 365 sign-in token | 🔒 Yes |
+| `recruiters.csv` | Your contacts and their send status | 🔒 Yes |
+| `sent_log.csv` | Append-only history of every send attempt | 🔒 Yes |
+| `template_pdfs.json` | Per-template CV/PDF choices | 🔒 Yes |
+| `email_template.txt`, `templates/*.txt` | Email templates | Starter copies are public |
+
+### `.env` (settings)
+
+One `KEY=value` per line. Blank lines and lines starting with `#` are ignored; values may be wrapped in `'single'` or `"double"` quotes. The app rewrites the whole file when you save Settings.
+
+| Key | Meaning | Default |
+| --- | --- | --- |
+| `EMAIL_PROVIDER` | `gmail`, `outlook`, `proton_bridge` or `proton_smtp` | `gmail` |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | Gmail account + 16-character App Password | — |
+| `OUTLOOK_ADDRESS`, `OUTLOOK_CLIENT_ID`, `OUTLOOK_TENANT` | Outlook account, Entra app ID, tenant | tenant `common` |
+| `PROTON_BRIDGE_ADDRESS`, `PROTON_BRIDGE_PASSWORD` | Proton Mail Bridge login | — |
+| `PROTON_SMTP_ADDRESS`, `PROTON_SMTP_PASSWORD` | Proton SMTP token login | — |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_CA_CERT` | Bridge/SMTP overrides (`SMTP_SECURITY` is `ssl` or `starttls`) | provider default |
+| `EMAIL_ADDRESS`, `EMAIL_PASSWORD` | Legacy generic keys, read only when the provider-specific keys are empty | — |
+| `SENDER_NAME` | Display name in the From header and `{sender_name}` | — |
+| `RESUME_PATH` | Default PDF to attach (relative to the data folder, or absolute) | `resume.pdf` |
+| `DEFAULT_ROLE` | Used for `{role}` when a contact's role is blank | `jobs or internships` |
+| `DAILY_LIMIT`, `MIN_DELAY_SECONDS`, `MAX_DELAY_SECONDS` | Sending limits | `30`, `25`, `60` |
+| `FOLLOWUP_DAYS` | Days before an unanswered contact shows *Follow up* | `7` |
+| `SIGNATURE_GITHUB`, `SIGNATURE_LINKEDIN`, `SIGNATURE_PORTFOLIO` | Links used in `{signature}` | — |
+| `UI_THEME` | `light` or `dark` | `light` |
+| `USER_FIELD` | Wizard field profile (`stem`, `finance`, `business`, `creative`, `healthcare`, `other`) | `stem` |
+| `ONBOARDING_COMPLETED` | `true` once the welcome wizard is finished | `false` |
+
+### `recruiters.csv` (contacts)
+
+UTF-8 CSV with a header row. Header names are matched case-insensitively, and any extra columns are kept untouched.
+
+| Column | Required? | Meaning |
+| --- | --- | --- |
+| `name` | ✅ | Contact's full name (first name is taken from it for `{first_name}`) |
+| `email` | ✅ | Recipient address |
+| `company` | ✅ | Company name |
+| `title` | | The contact's own job title (used by *Auto-match by title*) |
+| `role` | | The role you are asking about (falls back to `DEFAULT_ROLE`) |
+| `linkedin` | | Profile URL |
+| `notes` | | Private notes, never sent |
+| `status` | added if missing | blank, `sent`, `replied`, `skip` or `failed` |
+| `sent_at` | added if missing | When the last email was sent, `YYYY-MM-DD HH:MM:SS` |
+
+Rows marked `sent`, `replied` or `skip`, rows with an invalid address, and duplicate addresses are never emailed. Placeholder `@example.com` addresses are allowed in previews and test sends but never in a live send.
+
+### `sent_log.csv` (send history)
+
+Append-only, one row per attempt, columns `timestamp,date,email,name,company,role,status,error`. Any address with a `sent` row is never emailed again (even if `recruiters.csv` is edited or locked by Excel), and the `date` column counts towards `DAILY_LIMIT`.
+
+### Templates (`email_template.txt`, `templates/*.txt`)
+
+- Line 1 must be `Subject: ...`; the body starts after it (one blank line after the subject is optional).
+- Placeholders: `{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`. Write `{{` and `}}` for literal braces.
+- Variations: `[[option A|option B|option C]]` picks one option at random per email. Options can contain placeholders; blocks can't be nested.
+- A file name containing `follow` (e.g. `follow_up.txt`) marks it as a follow-up template, which skips the PDF by default.
+
+### `template_pdfs.json` (per-template PDFs)
+
+A JSON object mapping a template path (relative to the data folder, `/` separators) to a PDF path. An empty string means *no PDF*; templates not listed use `RESUME_PATH`.
+
+```json
+{ "templates/founder_eng.txt": "startup_cv.pdf", "templates/follow_up.txt": "" }
+```
+
+---
+
 ## Deliverability Tips
 
 - Keep `DAILY_LIMIT` around **20–40/day** (especially on a newer account) with randomized delays (`40–90s`).
