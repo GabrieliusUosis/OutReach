@@ -36,6 +36,27 @@ def open_local_file(path: Path) -> None:
     """Open a local file using the OS default application."""
     if not path.is_file():
         raise FileNotFoundError(f"File not found:\n{path}")
+    _open_with_system(path)
+
+
+def open_local_folder(path: Path) -> None:
+    """Open a folder in Explorer / Finder / the file manager."""
+    if not path.is_dir():
+        raise FileNotFoundError(f"Folder not found:\n{path}")
+    _open_with_system(path)
+
+
+def reveal_in_file_manager(path: Path) -> None:
+    """Show a file selected in Finder / Explorer; on Linux, open its folder."""
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", "-R", str(path)])
+    elif sys.platform == "win32":
+        subprocess.Popen(["explorer", f"/select,{path}"])
+    else:
+        open_local_folder(path.parent)
+
+
+def _open_with_system(path: Path) -> None:
     if sys.platform == "win32":
         os.startfile(str(path))  # type: ignore[attr-defined]
     elif sys.platform == "darwin":

@@ -12,7 +12,6 @@ from welcome_wizard import APP_NAME
 
 from gui.constants import GITHUB_REPO_URL, SUPPORT_AUTHOR, SUPPORT_EMAIL
 from gui.dialogs import SentHistoryDialog
-from gui.helpers import open_local_file
 from gui.widgets import Card, FlatButton, ShortcutsDialog
 from version import __version__
 
@@ -413,16 +412,32 @@ class SettingsViewMixin:
                 pady=self._s(6),
             ).grid(row=r, column=c, sticky="ew", padx=(0, self._s(6) if c == 0 else 0), pady=(0, self._s(6) if r == 0 else 0))
 
-        FlatButton(
-            tools_card.body,
-            "Open App Folder",
-            lambda: open_local_file(self.base_dir),
+        data_row = tk.Frame(tools_card.body, bg=t["surface"])
+        data_row.pack(fill="x", pady=(self._s(8), 0))
+        btn_open_folder = FlatButton(
+            data_row,
+            "Open Data Folder",
+            self.open_data_folder,
             t,
             variant="secondary",
             font_spec=(self.ui_font, 8),
             padx=self._s(10),
             pady=self._s(5),
-        ).pack(anchor="w", pady=(self._s(8), 0))
+        )
+        btn_open_folder.pack(side="left")
+        self._tip(btn_open_folder, f"Your contacts, templates, sent log and settings live here:\n{self.base_dir}")
+        btn_backup = FlatButton(
+            data_row,
+            "Back Up Data…",
+            self.back_up_data,
+            t,
+            variant="secondary",
+            font_spec=(self.ui_font, 8),
+            padx=self._s(10),
+            pady=self._s(5),
+        )
+        btn_backup.pack(side="left", padx=(self._s(6), 0))
+        self._tip(btn_backup, "Save contacts, templates, sent log and settings to one zip file. Passwords are left out.")
 
         about_card = Card(ext_right, t, padx=self._s(20), pady=self._s(14))
         about_card.pack(fill="x")
