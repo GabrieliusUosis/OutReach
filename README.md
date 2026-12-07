@@ -86,7 +86,8 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - Send to **All ready recruiters**, **Selected rows only** (with opt-in follow-up resend while keeping `replied`, other stage & `skip` rows protected), or **1-click `Queue Follow-ups`**.
   - **Auto-match by title** automatically sends `Founder Eng` to Founders/CTOs/CEOs/Engineering leaders and your chosen template to recruiters (pauses on `Follow Up` templates). Switching to a `Follow Up` template automatically unchecks `Attach PDF` and restores it when switching back.
   - Custom **`Test to:`** box for test emails (never marks anyone sent), split **Review & Confirm Live Send** dialog with per-recipient preview, attachment display, safety warning banner, **Re-roll wording**, and two-step **"Are you sure?"** confirmation.
-  - **Send-time check:** start a live batch late at night (9pm–7am) or at the weekend and OutReach suggests waiting until the next weekday at 9am, with an option to send anyway. It uses your computer's clock; turn it off in Settings if you email other time zones. The CLI prints the same warning before its `yes` prompt.
+  - **Send-time check:** start a live batch late at night (9pm–7am) or at the weekend and OutReach offers to schedule it for the next weekday at 9am instead, with an option to send anyway. It uses your computer's clock; turn it off in Settings if you email other time zones. The CLI prints the same warning before its `yes` prompt.
+  - **Schedule…** reviews a batch now and sends it later: the next working morning, tomorrow at 9am, in an hour, or any date and time in the next two weeks. Tick **Spread them out** to send one at a time at uneven intervals until a finish time (e.g. 9am–5pm), which looks less like a mass mailing. Just before each email goes, OutReach checks it again: anyone who replied, was marked skip or a later stage, was already emailed, or has been removed is left out, the daily cap and email domain check still apply, and your edits in the meantime are kept. A banner on the Send screen shows what's waiting, with **Cancel Schedule**. OutReach must be open, and the computer awake, at the scheduled time; if it was closed, it asks next time it opens whether to schedule the batch again or send it now.
   - **Pause / Resume**, immediate **Stop**, randomized delays, daily cap, optional sound + popup **Alert when done**, live log, and append-only `sent_log.csv` duplicate protection (safe even if Excel locks `recruiters.csv`).
 - **Stats Tab** (worked out on your computer; nothing is uploaded):
   - People emailed, **reply rate**, interviews and offers, and emails sent this week vs last.
@@ -192,6 +193,7 @@ Everything OutReach knows lives in plain files in one **data folder**. The deskt
 | `.outlook_token.json` | Outlook / Microsoft 365 sign-in token | 🔒 Yes |
 | `recruiters.csv` | Your contacts and their send status | 🔒 Yes |
 | `sent_log.csv` | Append-only history of every send attempt | 🔒 Yes |
+| `scheduled_send.json` | A scheduled batch waiting to go out (deleted once it's done) | 🔒 Yes |
 | `template_pdfs.json` | Per-template CV/PDF choices | 🔒 Yes |
 | `email_template.txt`, `templates/*.txt` | Email templates | Starter copies are public |
 

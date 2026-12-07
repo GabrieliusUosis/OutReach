@@ -17,11 +17,13 @@ except ImportError:
     winsound = None  # type: ignore[assignment]
 
 import domain_check
+import schedule
 import send_emails as core
 
 from gui.constants import TEMPLATES_DIR_NAME
-from gui.dialogs import ConfirmSendDialog
+from gui.dialogs import ChoiceDialog, ConfirmSendDialog, ScheduleDialog
 from gui.helpers import is_founder_or_eng_title, prettify_template_stem
+from gui.scheduler import BatchEntry
 
 T = TypeVar("T")
 
@@ -64,6 +66,7 @@ class TasksMixin:
         self.is_sending_batch = sending_batch
         for btn in (
             self.btn_send_live,
+            self.btn_schedule,
             self.btn_send_test,
             self.btn_verify_login,
             self.btn_save_settings,
@@ -339,24 +342,37 @@ class TasksMixin:
             )
         return warnings
 
-    def _confirm_send_time(self, now: dt.datetime | None = None) -> bool:
-        """Late at night or at the weekend, suggest waiting. True to go ahead with the send."""
+    def _ask_choice(self, title: str, heading: str, message: str, choices: list[tuple[str, str, str]]) -> str | None:
+        """Show a themed question with labelled buttons and wait. The chosen key, or None if closed."""
+        dlg = ChoiceDialog(self.root, self.ui_font, self.theme, self.dpi_scale, title=title, heading=heading, message=message, choices=choices)
+        self.root.wait_window(dlg)
+        return dlg.result
+
+    def _confirm_send_time(self, now: dt.datetime | None = None) -> str:
+        """Late at night or at the weekend, suggest scheduling for a better time.
+        Returns "send", "schedule" (for core.next_good_send_time) or "cancel"."""
         if not self.var_warn_off_hours.get():
-            return True
+            return "send"
         warning = core.send_time_warning(now)
         if not warning:
-            return True
-        go = messagebox.askyesno(
+            return "send"
+        now = now or dt.datetime.now()
+        best = core.next_good_send_time(now)
+        choice = self._ask_choice(
             "Send Outside Working Hours?",
-            f"{warning}\n\nSend now anyway?\n\n(You can turn this check off in Settings.)",
-            icon="warning",
-            default="no",
-            parent=self.root,
+            "Send later instead?",
+            f"{warning}\n\nOutReach can send them {schedule.describe(best, now)} instead, as long as it's open then.\n\n"
+            "(You can turn this check off in Settings.)",
+            [
+                ("schedule", f"Schedule for {best:%a} {best:%H:%M}", "primary"),
+                ("send", "Send Now Anyway", "secondary"),
+                ("cancel", "Cancel", "secondary"),
+            ],
         )
-        if not go:
-            best = core.describe_send_time(core.next_good_send_time(now or dt.datetime.now()), now or dt.datetime.now())
-            self._set_status(f"Not sent. A good time to send: {best}.", self.theme["text_secondary"])
-        return go
+        if choice in ("schedule", "send"):
+            return choice
+        self._set_status(f"Not sent. A good time to send: {core.describe_send_time(best, now)}.", self.theme["text_secondary"])
+        return "cancel"
 
     def _wait_for_background(self, fn: Callable[[], T], status: str) -> T | None:
         """Run fn on a worker thread while the window stays responsive. None if it failed or the app closed."""
@@ -525,8 +541,10 @@ class TasksMixin:
         self.worker_thread = threading.Thread(target=worker, daemon=True)
         self.worker_thread.start()
 
-    def start_live_send(self) -> None:
-        if self.is_busy:
+    def start_live_send(self, *, schedule_mode: bool = False, preset: schedule.SchedulePlan | None = None) -> None:
+        """Review and send now, or (schedule_mode) review and schedule for later.
+        `preset` pre-fills the Schedule dialog when setting up a saved schedule again."""
+        if self.is_busy or self._schedule_blocks_new_send():
             return
         if not self._maybe_save_dirty_template():
             return
@@ -560,15 +578,18 @@ class TasksMixin:
                 return
 
             remaining = max(0, cfg.daily_limit - self.sent_today)
-            if remaining <= 0:
-                messagebox.showwarning(
+            if remaining <= 0 and not schedule_mode:
+                if not messagebox.askyesno(
                     "Daily Limit Reached",
-                    f"You have already sent {self.sent_today}/{cfg.daily_limit} emails today.\nTry again tomorrow or adjust Daily Cap in Settings.",
+                    f"You have already sent {self.sent_today}/{cfg.daily_limit} emails today.\n\n"
+                    "Schedule this batch for another day instead? (Or adjust Daily Cap in Settings.)",
                     parent=self.root,
-                )
-                return
-
-            cap = min(remaining, run_limit) if run_limit is not None else remaining
+                ):
+                    return
+                schedule_mode = True
+            # A scheduled batch can use a whole day's allowance; it's checked again on the day it goes out.
+            day_cap = cfg.daily_limit if schedule_mode else remaining
+            cap = min(day_cap, run_limit) if run_limit is not None else day_cap
             to_send = pending[:cap]
 
             core.validate_template_syntax(subject_tpl, body_tpl)
@@ -576,8 +597,14 @@ class TasksMixin:
             messagebox.showerror("Cannot Start Send", str(exc), parent=self.root)
             return
 
-        if not self._confirm_send_time():
-            return
+        quick_start: dt.datetime | None = None  # chosen from the off-hours question: no Schedule dialog needed
+        if not schedule_mode:
+            when_choice = self._confirm_send_time()
+            if when_choice == "cancel":
+                return
+            if when_choice == "schedule":
+                schedule_mode = True
+                quick_start = core.next_good_send_time(dt.datetime.now())
         checked = self._drop_undeliverable(to_send)
         if checked is None:
             return
@@ -650,6 +677,34 @@ class TasksMixin:
             tpl_label = f"Auto ({r_cnt} {rec_label} · {f_cnt} {fdr_label})"
         else:
             tpl_label = rec_label
+        send_times: list[dt.datetime] = []
+        schedule_text: str | None = None
+        if schedule_mode:
+            if quick_start is not None:
+                start, spread_until = quick_start, None
+            else:
+                pick = ScheduleDialog(
+                    self.root,
+                    self.ui_font,
+                    self.theme,
+                    self.dpi_scale,
+                    count=len(rendered_items),
+                    min_gap_seconds=cfg.min_delay,
+                    initial_start=preset.start if preset else None,
+                    initial_spread_until=preset.end if preset and preset.spread else None,
+                )
+                self.root.wait_window(pick)
+                if pick.result is None:
+                    return
+                start, spread_until = pick.result
+            now = dt.datetime.now()
+            if spread_until is not None:
+                send_times = schedule.spread_times(start, spread_until, len(rendered_items), min_gap_seconds=cfg.min_delay)
+                schedule_text = f"one by one {schedule.describe(start, now)} until about {spread_until:%H:%M}"
+            else:
+                send_times = [start] * len(rendered_items)
+                schedule_text = schedule.describe(start, now)
+
         dlg = ConfirmSendDialog(
             self.root,
             self.ui_font,
@@ -667,13 +722,51 @@ class TasksMixin:
             item_templates=item_templates if auto_active else None,
             item_attachments=item_att_labels if len(unique_att_labels) > 1 or any(not x for x in item_has_pdf) else None,
             safety_warnings=safety_warnings or None,
+            schedule_text=schedule_text,
         )
         self.root.wait_window(dlg)
         if not dlg.confirmed:
             return
 
-        locked_items = list(getattr(dlg, "rendered_items", rendered_items))
-        locked_pdfs = list(item_pdfs)
+        confirmed_items = list(getattr(dlg, "rendered_items", rendered_items))
+        entries = [
+            BatchEntry(
+                rec=rec,
+                subject=subj,
+                body=body,
+                pdf=item_pdfs[i],
+                template_label=template_by_email.get(rec.email.lower(), ""),
+                tag=f" [{item_templates[i]}]" if auto_active and i < len(item_templates) else "",
+                followup=rec.email.lower() in fup_emails,
+            )
+            for i, (rec, subj, body) in enumerate(confirmed_items)
+        ]
+        if schedule_mode:
+            if send_times[0] < dt.datetime.now():
+                send_times = [max(t, dt.datetime.now()) for t in send_times]  # the review took past the start time
+            plan = schedule.SchedulePlan(
+                emails=[e.rec.email for e in entries],
+                times=send_times,
+                created=dt.datetime.now().replace(microsecond=0),
+                spread=len(set(send_times)) > 1,
+                template=tpl_label,
+            )
+            self._start_schedule(plan, cfg, entries, tpl_label)
+            return
+
+        mode_note = "selected rows" if self.var_send_scope.get() == "selected" else "all ready"
+        self._launch_batch(
+            entries,
+            cfg=cfg,
+            intro=f"--- Starting batch of {len(entries)} email(s) via {cfg.provider_spec.label} [{mode_note} | template: {tpl_label}] ({len(skipped)} skipped) ---",
+        )
+
+    def _launch_batch(self, entries: list[BatchEntry], *, cfg: core.Config, intro: str, scheduled: bool = False) -> None:
+        """Send confirmed emails on a worker thread. The contacts snapshot is taken now, not when the
+        batch was confirmed, so edits made while a scheduled batch waited are kept."""
+        spec = cfg.provider_spec
+        sender_addr = cfg.effective_email_address
+
         rows_snapshot = [dict(r) for r in self.csv_rows]
         fieldnames_snapshot = list(self.csv_fieldnames)
         col_map_snapshot = dict(self.csv_col_map)
@@ -685,10 +778,9 @@ class TasksMixin:
         self._set_busy(True, sending_batch=True)
         self.progress_bar.stop()
         self.progress_bar.configure(mode="determinate")
-        total_batch = len(locked_items)
+        total_batch = len(entries)
         self._set_progress(0, f"Connecting to {spec.label}… (0 / {total_batch})", maximum=total_batch)
-        mode_note = "selected rows" if self.var_send_scope.get() == "selected" else "all ready"
-        self.append_log(f"--- Starting batch of {total_batch} email(s) via {spec.label} [{mode_note} | template: {tpl_label}] ({len(skipped)} skipped) ---", "info")
+        self.append_log(intro, "info")
 
         def wait_if_paused(done_count: int, sent_so_far: int) -> bool:
             """Block while paused; returns True if stop was requested."""
@@ -710,7 +802,8 @@ class TasksMixin:
             lock_warned = False
             try:
                 with core.create_sender(cfg) as sender:
-                    for i, (rec, subj, body) in enumerate(locked_items, start=1):
+                    for i, entry in enumerate(entries, start=1):
+                        rec, subj, body = entry.rec, entry.subject, entry.body
                         if wait_if_paused(i - 1, sent_count):
                             stopped = True
                             break
@@ -721,7 +814,7 @@ class TasksMixin:
                         date_str = now.strftime("%Y-%m-%d")
 
                         try:
-                            item_bytes, item_fname, _ = locked_pdfs[i - 1]
+                            item_bytes, item_fname, _ = entry.pdf
                             msg = core.build_message(
                                 gmail_address=sender_addr,
                                 sender_name=cfg.sender_name,
@@ -750,7 +843,7 @@ class TasksMixin:
                                 role=rec.role,
                                 status="failed",
                                 error=err_text,
-                                template=template_by_email.get(rec.email.lower(), ""),
+                                template=entry.template_label,
                             )
                             self.event_queue.put(("row_update", {"idx": rec.row_index, "status": "failed", "sent_at": ""}))
                             self.event_queue.put(("log", {"text": f"[{i}/{total_batch}] [ERR] {rec.email} — {err_text}", "tag": "err"}))
@@ -767,12 +860,11 @@ class TasksMixin:
                                 company=rec.company,
                                 role=rec.role,
                                 status="sent",
-                                template=template_by_email.get(rec.email.lower(), ""),
+                                template=entry.template_label,
                             )
                             self.event_queue.put(("row_update", {"idx": rec.row_index, "status": "sent", "sent_at": ts}))
-                            fup_tag = " [follow-up]" if rec.email.lower() in fup_emails else ""
-                            tpl_tag = f" [{item_templates[i - 1]}]" if auto_active and i - 1 < len(item_templates) else ""
-                            self.event_queue.put(("log", {"text": f"[{i}/{total_batch}] [OK]  Sent to {rec.name} <{rec.email}> ({rec.company}){tpl_tag}{fup_tag}", "tag": "ok"}))
+                            fup_tag = " [follow-up]" if entry.followup else ""
+                            self.event_queue.put(("log", {"text": f"[{i}/{total_batch}] [OK]  Sent to {rec.name} <{rec.email}> ({rec.company}){entry.tag}{fup_tag}", "tag": "ok"}))
 
                         if not core.save_recruiters_csv(csv_path_snapshot, fieldnames_snapshot, rows_snapshot) and not lock_warned:
                             lock_warned = True
@@ -806,7 +898,7 @@ class TasksMixin:
                 self.event_queue.put(("log", {"text": f"[ERR] Connection error: {type(exc).__name__}: {exc}", "tag": "err"}))
             finally:
                 self.pause_event.clear()
-                self.event_queue.put(("batch_done", {"sent": sent_count, "failed": failed_count, "stopped": stopped}))
+                self.event_queue.put(("batch_done", {"sent": sent_count, "failed": failed_count, "stopped": stopped, "scheduled": scheduled}))
 
         self.worker_thread = threading.Thread(target=worker, daemon=True)
         self.worker_thread.start()
@@ -862,6 +954,10 @@ class TasksMixin:
                     self._set_busy(False)
                     self.refresh_all_indicators()
                     sent, failed, stopped = payload["sent"], payload["failed"], payload["stopped"]
+                    if payload.get("scheduled"):
+                        self.append_log(f"    {sent} sent  |  {failed} failed", "warn" if (stopped or failed) else "ok")
+                        self._on_scheduled_chunk_done(sent, failed, stopped)
+                        continue
                     label = "Stopped" if stopped else "Finished"
                     summary = f"{label}: {sent} sent  |  {failed} failed"
                     self._set_progress(None, summary)
@@ -933,6 +1029,17 @@ class TasksMixin:
                 self._poll_after_id = self.root.after(100, self._poll_queue)
 
     def _on_close(self) -> None:
+        if self._scheduled is not None and not self.is_sending_batch:
+            left = len(self._scheduled.plan.remaining())
+            if not messagebox.askyesno(
+                "Scheduled Emails Waiting",
+                f"{left} scheduled email(s) haven't gone out yet ({self._scheduled.plan.summary(dt.datetime.now())}). "
+                "They're only sent while OutReach is open.\n\nClose anyway? OutReach will ask about them next time it opens.",
+                icon="warning",
+                default="no",
+                parent=self.root,
+            ):
+                return
         if self.is_sending_batch:
             if not messagebox.askyesno("Sending in Progress", "Emails are currently being sent. Stop after the current email and close?", parent=self.root):
                 return

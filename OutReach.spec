@@ -4,7 +4,7 @@
 Windows: dist/OutReach.exe · Linux: dist/OutReach · macOS: dist/OutReach.app
 
 Only safe starter files are bundled — private user data (.env, .outlook_token.json,
-template_pdfs.json, recruiters.csv, sent_log.csv, *.pdf) is NEVER included.
+template_pdfs.json, recruiters.csv, sent_log.csv, scheduled_send.json, *.pdf) is NEVER included.
 """
 
 import os

@@ -43,6 +43,22 @@ class SendViewMixin:
         tk.Label(self.send_unsaved_banner, text="You have unsaved changes in your email template.", bg=t["warn_bg"], fg=t["warn"], font=(self.ui_font, 8, "bold")).pack(side="left")
         FlatButton(self.send_unsaved_banner, "Save Template Now", self.save_template, t, variant="secondary", font_spec=(self.ui_font, 8, "bold"), padx=self._s(9), pady=2).pack(side="right")
 
+        # Scheduled send banner (shown while a batch is waiting)
+        self.send_schedule_banner = tk.Frame(view, bg=t["primary_soft"], padx=self._s(12), pady=self._s(7), highlightbackground=t["primary"], highlightthickness=1)
+        sched_text = tk.Frame(self.send_schedule_banner, bg=t["primary_soft"])
+        sched_text.pack(side="left", fill="x", expand=True)
+        self.send_schedule_lbl = tk.Label(sched_text, text="", bg=t["primary_soft"], fg=t["text"], font=(self.ui_font, 9, "bold"), anchor="w")
+        self.send_schedule_lbl.pack(fill="x")
+        tk.Label(
+            sched_text,
+            text="Keep OutReach open and your computer awake. Each email is checked again just before it goes.",
+            bg=t["primary_soft"],
+            fg=t["text_muted"],
+            font=(self.ui_font, 8),
+            anchor="w",
+        ).pack(fill="x")
+        FlatButton(self.send_schedule_banner, "Cancel Schedule", self.cancel_schedule, t, variant="secondary", font_spec=(self.ui_font, 8, "bold"), padx=self._s(9), pady=2).pack(side="right")
+
         # 4 Summary Metric Cards
         self.send_metrics_frame = tk.Frame(view, bg=t["bg"])
         self.send_metrics_frame.pack(fill="x", pady=(0, self._s(12)))
@@ -153,6 +169,12 @@ class SendViewMixin:
         self.btn_send_live = FlatButton(action_row, "Review & Send Live", self.start_live_send, t, variant="primary", font_spec=(self.ui_font, 10, "bold"), padx=self._s(16), pady=self._s(7))
         self.btn_send_live.pack(side="left")
         self._tip(self.btn_send_live, "Inspect every recipient's email + two-step confirmation before sending")
+
+        self.btn_schedule = FlatButton(
+            action_row, "Schedule…", lambda: self.start_live_send(schedule_mode=True), t, variant="secondary", font_spec=(self.ui_font, 9, "bold"), padx=self._s(12), pady=self._s(7)
+        )
+        self.btn_schedule.pack(side="left", padx=(self._s(6), 0))
+        self._tip(self.btn_schedule, "Review the batch now and send it later, e.g. tomorrow at 9am, or spread across the day. OutReach must be open then.")
 
         # Inline test-email recipient box
         test_box = tk.Frame(action_row, bg=t["surface"])
