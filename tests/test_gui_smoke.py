@@ -251,6 +251,34 @@ class DesktopAppSmokeTest(unittest.TestCase):
                 self.root.update()
                 self.assertEqual(box.showerror.called, shown)
 
+    def test_open_data_folder_and_back_up(self):
+        import zipfile
+
+        app = self.app
+        with mock.patch("gui.data_tools.open_local_folder") as opener:
+            app.open_data_folder()
+        opener.assert_called_once_with(app.base_dir)
+
+        with tempfile.TemporaryDirectory() as out:
+            dest = Path(out) / "backup.zip"
+            with mock.patch("gui.data_tools.filedialog.asksaveasfilename", return_value=str(dest)), \
+                    mock.patch("gui.data_tools.messagebox") as box, \
+                    mock.patch("gui.data_tools.reveal_in_file_manager") as reveal:
+                box.askyesno.return_value = True
+                app.back_up_data()
+            with zipfile.ZipFile(dest) as zf:
+                names = zf.namelist()
+            self.assertIn("recruiters.csv", names)
+            self.assertIn("email_template.txt", names)
+            self.assertTrue(any(n.startswith("templates/") for n in names))
+            reveal.assert_called_once_with(dest)
+
+        # Cancelling the save dialog does nothing.
+        with mock.patch("gui.data_tools.filedialog.asksaveasfilename", return_value=""), \
+                mock.patch("gui.data_tools.create_backup") as create:
+            app.back_up_data()
+        create.assert_not_called()
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap

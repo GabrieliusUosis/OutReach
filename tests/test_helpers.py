@@ -177,6 +177,18 @@ class FilterNewContactsTests(unittest.TestCase):
 
 
 class DataFolderTests(unittest.TestCase):
+    def test_open_local_folder_opens_folders(self):
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(helpers.subprocess, "Popen") as popen, \
+                mock.patch.object(helpers.os, "startfile", create=True) as startfile:
+            helpers.open_local_folder(Path(tmp))
+            self.assertTrue(popen.called or startfile.called)
+            with self.assertRaises(FileNotFoundError):
+                helpers.open_local_folder(Path(tmp) / "missing")
+            with self.assertRaises(FileNotFoundError):
+                helpers.open_local_file(Path(tmp))  # a folder isn't a file
+
     def test_running_from_source_uses_the_project_folder(self):
         base = helpers.get_default_base_dir()
         self.assertTrue((base / "app.py").is_file(), base)

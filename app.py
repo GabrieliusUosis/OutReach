@@ -46,6 +46,7 @@ from gui.contacts import ContactsMixin
 from gui.tasks import TasksMixin
 from gui.replies import RepliesMixin
 from gui.updates import UpdatesMixin
+from gui.data_tools import DataToolsMixin
 
 # Enable crisp high-DPI rendering on Windows before creating Tk root.
 if sys.platform == "win32":
@@ -70,6 +71,7 @@ class OutreachApp(
     TasksMixin,
     RepliesMixin,
     UpdatesMixin,
+    DataToolsMixin,
 ):
     """The main window. Each screen and area of logic lives in its own mixin under gui/."""
 

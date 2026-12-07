@@ -43,7 +43,7 @@ Clone or download this repository, then double-click **`launch_app.bat`** (or ru
 Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and never bundles `.env`, `.outlook_token.json`, `template_pdfs.json`, `recruiters.csv`, `sent_log.csv`, or `*.pdf`). Output: `dist\OutReach.exe`. On macOS or Linux, run `python3 -m pip install pyinstaller && python3 -m PyInstaller --noconfirm OutReach.spec` to get `dist/OutReach.app` or `dist/OutReach`.
 
 ### Updating
-**Settings → Extras & Support → Check for Updates** tells you if a newer version is out and opens its download page. OutReach also checks once a week when it opens (untick *Check automatically once a week* to stop that). Updating never touches your contacts, templates or settings: just replace the app. Your version is shown in the same card, or run `python send_emails.py --version`.
+**Settings → Extras & Support → Check for Updates** tells you if a newer version is out and opens its download page. OutReach also checks once a week when it opens (untick *Check automatically once a week* to stop that). Updating never touches your contacts, templates or settings: just replace the app (**Back Up Data…** in the same tab first if you want to be safe). Your version is shown in the same card, or run `python send_emails.py --version`.
 
 ---
 
@@ -175,6 +175,8 @@ Everything OutReach knows lives in plain files in one **data folder**. The deskt
 | From source (`python app.py` / `send_emails.py`) | The repository folder |
 | `OutReach.exe` (Windows) or `OutReach` (Linux) | The folder the app file is in |
 | `OutReach.app` (macOS) | `~/Documents/OutReach` |
+
+**Settings → Extras & Support → Open Data Folder** opens it. **Back Up Data…** saves your contacts, templates, sent log, PDFs and settings into one zip file, along with any of those you use from other folders. Passwords are blanked in the backed-up `.env` and the Outlook sign-in is left out, so a backup is safe to keep in cloud storage. To restore, unzip it into the data folder and enter your password again in Settings.
 
 | File | Purpose | Private? |
 | --- | --- | --- |
