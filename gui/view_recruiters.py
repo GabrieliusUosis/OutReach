@@ -207,9 +207,6 @@ class RecruitersViewMixin:
         tk.Frame(card.body, bg=t["border"], height=1).pack(fill="x")
         foot = tk.Frame(card.body, bg=t["surface_alt"], padx=self._s(12), pady=self._s(7))
         foot.pack(fill="x")
-        self.rec_summary_lbl = tk.Label(foot, text="", bg=t["surface_alt"], fg=t["text_secondary"], font=(self.ui_font, 8, "bold"))
-        self.rec_summary_lbl.pack(side="left")
-
         self.btn_send_selected = FlatButton(foot, "Send Selected →", self.send_selected_from_table, t, variant="chip", font_spec=(self.ui_font, 8, "bold"), padx=self._s(10), pady=self._s(2))
         self.btn_send_selected.pack(side="right")
         self.btn_send_selected.set_enabled(False)
@@ -222,6 +219,9 @@ class RecruitersViewMixin:
         self._tip(self.btn_clear_table_sel, "Unselect all highlighted rows (Esc or click empty area)")
         self.rec_sel_lbl = tk.Label(foot, text="", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 8))
         self.rec_sel_lbl.pack(side="right", padx=(0, self._s(8)))
+        # Packed after the buttons so a narrow window trims this text instead of hiding buttons.
+        self.rec_summary_lbl = tk.Label(foot, text="", bg=t["surface_alt"], fg=t["text_secondary"], font=(self.ui_font, 8, "bold"), anchor="w")
+        self.rec_summary_lbl.pack(side="left", fill="x", expand=True)
 
         # Clicking neutral background outside the table clears row selection cleanly
         for bg_w in (view, top, left, foot, self.rec_summary_lbl):
