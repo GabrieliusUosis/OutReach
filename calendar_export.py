@@ -23,6 +23,7 @@ class FollowUp:
     company: str
     last_sent: dt.datetime
     due: dt.date
+    action: str = "Follow up"  # or "Final nudge", the last email of a sequence
 
     def event_date(self, today: dt.date) -> dt.date:
         return max(self.due, today)
@@ -90,12 +91,12 @@ def build_ics(items: list[FollowUp], now: dt.datetime | None = None) -> str:
             f"DTSTAMP:{stamp}",
             f"DTSTART;VALUE=DATE:{day:%Y%m%d}",
             f"DTEND;VALUE=DATE:{day + dt.timedelta(days=1):%Y%m%d}",
-            f"SUMMARY:{_escape('Follow up: ' + who)}",
+            f"SUMMARY:{_escape(f'{item.action}: {who}')}",
             f"DESCRIPTION:{_escape(description)}",
             "TRANSP:TRANSPARENT",
             "BEGIN:VALARM",
             "ACTION:DISPLAY",
-            f"DESCRIPTION:{_escape('Follow up: ' + who)}",
+            f"DESCRIPTION:{_escape(f'{item.action}: {who}')}",
             f"TRIGGER:PT{REMINDER_HOUR}H",
             "END:VALARM",
             "END:VEVENT",

@@ -262,13 +262,19 @@ class SettingsViewMixin:
                 ("Min delay (s)", self.var_min_delay),
                 ("Max delay (s)", self.var_max_delay),
                 ("Follow-up (d)", self.var_followup_days),
+                ("Final nudge (d)", self.var_final_nudge_days),
             )
         ):
             row4.columnconfigure(idx, weight=1)
             cell = tk.Frame(row4, bg=t["surface"])
-            cell.grid(row=0, column=idx, sticky="ew", padx=(0, self._s(8) if idx < 3 else 0))
+            cell.grid(row=0, column=idx, sticky="ew", padx=(0, self._s(8) if idx < 4 else 0))
             tk.Label(cell, text=label, bg=t["surface"], fg=t["text"], font=(self.ui_font, 8, "bold"), anchor="w").pack(fill="x", pady=(0, 3))
-            ttk.Entry(cell, textvariable=var, width=7, font=(self.ui_font, 9)).pack(fill="x", ipady=self._s(3))
+            entry = ttk.Entry(cell, textvariable=var, width=6, font=(self.ui_font, 9))
+            entry.pack(fill="x", ipady=self._s(3))
+            if var is self.var_followup_days:
+                self._tip(entry, "Days after the first email before a follow-up is due.")
+            elif var is self.var_final_nudge_days:
+                self._tip(entry, "Days after the follow-up before a last, short nudge (the Final Nudge template). 0 = stop after one follow-up.")
 
         self.settings_limit_hint = tk.Label(
             lim_card.body,

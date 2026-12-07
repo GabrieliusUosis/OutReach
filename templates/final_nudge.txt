@@ -1,0 +1,8 @@
+Subject: [[One last note:|Last follow-up:|Closing the loop:]] {role} at {company}
+
+[[Hi|Hello]] {first_name},
+
+[[I know inboxes get busy, so this is my last note on this.|I don't want to crowd your inbox, so this will be my last message.]] If there's a better person to speak to about {role} at {company}, I'd be grateful for a name, and if the timing isn't right, no worries at all.
+
+[[Thanks for your time,|Thank you,|All the best,]]
+{signature}

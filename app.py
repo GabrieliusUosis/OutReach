@@ -18,6 +18,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import send_emails as core
+import sequence
 from welcome_wizard import APP_NAME, WelcomeOverlay, load_brand_logo
 
 from gui.constants import DEFAULT_COLUMNS, GREETING_OPTIONS, THEMES
@@ -249,6 +250,7 @@ class OutreachApp(
         self.var_min_delay = tk.StringVar()
         self.var_max_delay = tk.StringVar()
         self.var_followup_days = tk.StringVar(value=str(core.DEFAULT_FOLLOWUP_DAYS))
+        self.var_final_nudge_days = tk.StringVar(value=str(sequence.DEFAULT_FINAL_NUDGE_DAYS))
         self.var_csv_path = tk.StringVar(value=str(self.csv_path))
         self.var_template_path = tk.StringVar(value=str(self.template_path))
 
@@ -302,6 +304,7 @@ class OutreachApp(
         self.var_resume_path.trace_add("write", lambda *_: self._if_ready(self._update_settings_resume_hint))
         self.var_daily_limit.trace_add("write", lambda *_: self._if_ready(self._update_settings_limit_hint))
         self.var_followup_days.trace_add("write", lambda *_: self._if_ready(self.refresh_recruiter_table))
+        self.var_final_nudge_days.trace_add("write", lambda *_: self._if_ready(self.refresh_recruiter_table))
 
         self._bind_keyboard_shortcuts()
 

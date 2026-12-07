@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import webbrowser
 import tkinter as tk
 from tkinter import messagebox
 
 import send_emails as core
+import sequence
 
 from gui.constants import AUDIENCE_OPTIONS, FILTER_OPTIONS, OPTIONAL_FILTER_PILLS, PRIMARY_FILTER_PILLS, STAGES, STATUS_SORT_ORDER
 from gui.helpers import is_founder_or_eng_title, normalize_http_url
@@ -26,6 +28,12 @@ class TableMixin:
         email_lower = row[c["email"]].strip().lower()
         return self.latest_sent_map.get(email_lower, "")
 
+    def _sequence_status(self, email: str, status: str, sent_at: str) -> sequence.SequenceStatus:
+        """Where a sent contact is in the follow-up sequence (status is the normalized CSV status)."""
+        counts = {} if self.var_ignore_log.get() else getattr(self, "sent_counts", {})
+        sends = max(sequence.sends_for(email, status, counts), sequence.FIRST_EMAIL)
+        return self._sequence().status(sends, core.parse_sent_datetime(sent_at))
+
     def _row_status_info(self, idx: int, seen_emails: set[str]) -> tuple[str, str, str, str]:
         """Return (filter_bucket, display_badge, tree_tag, effective_sent_at)."""
         row = self.csv_rows[idx]
@@ -36,7 +44,6 @@ class TableMixin:
         status = core.normalize_status(row[c["status"]])
         email_lower = email.lower()
         eff_sent_at = self._effective_sent_at(row)
-        fup_days = self._safe_followup_days()
 
         for stage_value, stage_label, stage_tag in STAGES:
             if status == stage_value:
@@ -45,10 +52,16 @@ class TableMixin:
 
         in_log = (not self.var_ignore_log.get()) and (email_lower in self.logged_sent_emails)
         if status == "sent" or in_log:
-            elapsed = core.days_since_sent(eff_sent_at)
-            if elapsed is not None and elapsed >= fup_days:
-                return "Follow-up", f"Follow up ({elapsed}d)", "followup", eff_sent_at
-            badge = "✓ Sent" if status == "sent" else "✓ Sent (log)"
+            step = self._sequence_status(email, status, eff_sent_at)
+            if step.is_due(dt.date.today()):
+                elapsed = core.days_since_sent(eff_sent_at)
+                return "Follow-up", f"{sequence.DUE_BADGES[step.next_step]} ({elapsed}d)", "followup", eff_sent_at
+            if step.finished:
+                badge = "Sequence done"
+            elif step.sends >= sequence.FOLLOW_UP:
+                badge = "✓ Followed up"
+            else:
+                badge = "✓ Sent" if status == "sent" else "✓ Sent (log)"
             return "Sent", badge, "sent", eff_sent_at
 
         if status == "skip":

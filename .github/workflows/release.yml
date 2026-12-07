@@ -64,7 +64,7 @@ jobs:
 
       - name: Verify syntax and Tk
         run: |
-          python -m compileall -q app.py send_emails.py mail_providers.py reply_check.py update_check.py version.py backup.py stats.py calendar_export.py email_guess.py domain_check.py schedule.py welcome_wizard.py gui
+          python -m compileall -q app.py send_emails.py mail_providers.py reply_check.py update_check.py version.py backup.py stats.py calendar_export.py email_guess.py domain_check.py schedule.py sequence.py welcome_wizard.py gui
           python -m unittest discover -s tests -t .
           python -c "import tkinter; print('Tk', tkinter.TkVersion)"
 

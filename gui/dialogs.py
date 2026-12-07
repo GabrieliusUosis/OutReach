@@ -945,7 +945,8 @@ class ConfirmSendDialog(tk.Toplevel):
             badge = " [FUP]" if rec.email.lower() in self.followup_emails else ""
             if self.item_templates and i - 1 < len(self.item_templates):
                 tname = self.item_templates[i - 1]
-                short_t = "Fdr" if "founder" in tname.lower() else tname.split(" ")[0][:8]
+                lower_t = tname.lower()
+                short_t = "Fdr" if "founder" in lower_t else "Nudge" if "nudge" in lower_t else tname.split(" ")[0][:8]
                 badge = f" [{short_t}]{badge}"
             warn_mark = " ⚠" if (core.check_email_typo(rec.email) or core.find_unfilled_placeholders(_subj, _body)) else ""
             self.listbox.insert("end", f" {i:>2}. {rec.name} — {rec.company}{badge}{warn_mark}")
