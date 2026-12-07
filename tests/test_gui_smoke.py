@@ -318,6 +318,33 @@ class DesktopAppSmokeTest(unittest.TestCase):
         self.assertEqual(app.stats_company_tree.item(app.stats_company_tree.get_children()[0])["values"][0], company)
         self.assertTrue(app.stats_chart.find_all())  # the chart drew
 
+    def test_add_to_calendar(self):
+        app = self.app
+        c = app.csv_col_map
+        snap = app._snapshot_csv()
+        self.addCleanup(self._restore_snapshot, snap)
+
+        # Nobody emailed yet: just a message.
+        with mock.patch("gui.data_tools.messagebox") as box, mock.patch("gui.data_tools.filedialog") as dialog:
+            app.export_followup_calendar()
+        box.showinfo.assert_called_once()
+        dialog.asksaveasfilename.assert_not_called()
+
+        first, second = app.csv_rows[0], app.csv_rows[1]
+        first[c["status"]], first[c["sent_at"]] = "sent", (dt.datetime.now() - dt.timedelta(days=2)).strftime("%Y-%m-%d %H:%M:%S")
+        second[c["status"]], second[c["sent_at"]] = "replied", (dt.datetime.now() - dt.timedelta(days=9)).strftime("%Y-%m-%d %H:%M:%S")
+        with tempfile.TemporaryDirectory() as out:
+            dest = Path(out) / "f.ics"
+            with mock.patch("gui.data_tools.filedialog.asksaveasfilename", return_value=str(dest)), \
+                    mock.patch("gui.data_tools.messagebox") as box, \
+                    mock.patch("gui.data_tools.open_local_file") as opener:
+                box.askyesno.return_value = True
+                app.export_followup_calendar()
+            ics = dest.read_bytes().decode("utf-8")
+            opener.assert_called_once_with(dest)
+        self.assertEqual(ics.count("BEGIN:VEVENT"), 1)  # the replied contact gets no reminder
+        self.assertIn(first[c["name"]].strip(), ics.replace("\r\n ", ""))
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap
