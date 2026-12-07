@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Download & install help
+    url: https://gabrieliusuosis.github.io/OutReach/#install-help
+    about: First-launch security popups on Windows and Mac, and running on Linux.
