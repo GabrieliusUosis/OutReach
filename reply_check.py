@@ -26,7 +26,7 @@ from email.policy import default as default_policy
 from email.utils import parseaddr, parsedate_to_datetime
 from typing import Callable, Iterable, Mapping
 
-from mail_providers import GRAPH_BASE_URL, EmailAuthError, is_loopback_host
+from mail_providers import GRAPH_BASE_URL, EmailAuthError, create_tls_context, is_loopback_host
 
 ProgressFn = Callable[[int, int], None]
 
@@ -152,7 +152,7 @@ def open_imap(
     """Connect and log in over TLS. Self-signed certificates are only accepted on this computer (Bridge)."""
 
     def connect(verify: bool) -> imaplib.IMAP4:
-        ctx = ssl.create_default_context()
+        ctx = create_tls_context()
         if not verify:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
@@ -311,7 +311,7 @@ def _graph_post(url: str, body: dict, token: str) -> tuple[int, dict, Mapping[st
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=IMAP_TIMEOUT_SECONDS, context=ssl.create_default_context()) as resp:
+        with urllib.request.urlopen(req, timeout=IMAP_TIMEOUT_SECONDS, context=create_tls_context()) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8") or "{}"), resp.headers
     except urllib.error.HTTPError as exc:
         try:
