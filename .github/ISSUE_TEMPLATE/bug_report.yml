@@ -1,0 +1,67 @@
+name: Bug report
+description: Something in OutReach isn't working as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this!
+        **Never paste passwords, app passwords, your `.env` file or `.outlook_token.json` here — this page is public.**
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect to happen instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The clicks or commands that lead to the problem.
+      placeholder: |
+        1. Open the Send tab
+        2. Click "Send Test"
+        3. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run OutReach?
+      options:
+        - Downloaded app (OutReach.exe / OutReach.app / OutReach for Linux)
+        - From source (python app.py)
+        - Command line (send_emails.py)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: OutReach version
+      placeholder: e.g. v1.1.0
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Email provider
+      options:
+        - Gmail
+        - Outlook / Hotmail / Microsoft 365
+        - Proton Mail Bridge
+        - Proton SMTP token
+        - Not related to sending
+  - type: textarea
+    id: details
+    attributes:
+      label: Screenshots or error messages
+      description: Paste any error text, or drag screenshots here. Remove email addresses you don't want public.
