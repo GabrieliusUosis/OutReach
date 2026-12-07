@@ -8,7 +8,7 @@ from tkinter import messagebox
 
 import send_emails as core
 
-from gui.constants import AUDIENCE_OPTIONS, FILTER_OPTIONS, OPTIONAL_FILTER_PILLS, PRIMARY_FILTER_PILLS, STATUS_SORT_ORDER
+from gui.constants import AUDIENCE_OPTIONS, FILTER_OPTIONS, OPTIONAL_FILTER_PILLS, PRIMARY_FILTER_PILLS, STAGES, STATUS_SORT_ORDER
 from gui.helpers import is_founder_or_eng_title, normalize_http_url
 
 
@@ -33,13 +33,15 @@ class TableMixin:
         name = row[c["name"]].strip()
         email = row[c["email"]].strip()
         company = row[c["company"]].strip()
-        status = row[c["status"]].strip().lower()
+        status = core.normalize_status(row[c["status"]])
         email_lower = email.lower()
         eff_sent_at = self._effective_sent_at(row)
         fup_days = self._safe_followup_days()
 
-        if status == "replied":
-            return "Replied", "★ Replied", "replied", eff_sent_at
+        for stage_value, stage_label, stage_tag in STAGES:
+            if status == stage_value:
+                badge = "★ Replied" if stage_value == "replied" else stage_label
+                return stage_label, badge, stage_tag, eff_sent_at
 
         in_log = (not self.var_ignore_log.get()) and (email_lower in self.logged_sent_emails)
         if status == "sent" or in_log:
@@ -206,6 +208,9 @@ class TableMixin:
             f"{counts['Follow-up']} follow-up",
             f"{counts['Replied']} replied",
         ]
+        for _value, stage_label, _tag in STAGES[1:]:
+            if counts[stage_label]:
+                parts.append(f"{counts[stage_label]} {stage_label.lower()}")
         if counts["Missing Email"]:
             parts.append(f"{counts['Missing Email']} missing email")
         if counts["Skipped"]:
@@ -296,6 +301,17 @@ class TableMixin:
             self.rec_menu.tk_popup(event.x_root, event.y_root)
         finally:
             self.rec_menu.grab_release()
+
+    def _popup_stage_menu(self) -> None:
+        """Show the Set Stage menu under the toolbar's Stage button."""
+        if not self._selected_row_indices():
+            self._set_status("Select one or more rows first, then choose a stage.", self.theme["text_secondary"])
+            return
+        btn = self.btn_stage_rec
+        try:
+            self.stage_menu.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+        finally:
+            self.stage_menu.grab_release()
 
     def _open_url_safe(self, raw_url: str) -> None:
         try:

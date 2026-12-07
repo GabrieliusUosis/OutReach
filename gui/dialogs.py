@@ -148,7 +148,7 @@ class RecruiterDialog(tk.Toplevel):
         ttk.Combobox(
             status_row,
             textvariable=self.vars["status"],
-            values=("", "sent", "replied", "skip", "failed"),
+            values=("", "sent", "failed", "skip", *core.STAGE_STATUSES),
             state="readonly",
             font=(ui_font, 9),
         ).pack(fill="x", ipady=s(1))

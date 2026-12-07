@@ -83,6 +83,28 @@ class ClassifyRowsTests(CsvTestCase):
                          "invalid email", "placeholder example domain", "duplicate email"):
             self.assertTrue(any(expected in r for r in reasons), expected)
 
+    def test_application_stages_are_never_emailed(self):
+        body = "".join(
+            f"P{i},p{i}@acme.com,Acme,,{status}\n"
+            for i, status in enumerate(
+                ["interview", "Offer", "REJECTED", "no response", "No_Response", "no-response"]
+            )
+        )
+        pending, skipped = self.classify(body, ignore_log=True)
+        self.assertEqual(pending, [])
+        self.assertEqual(
+            [reason for _, _, reason in skipped],
+            [f"already marked '{s}' in CSV" for s in
+             ("interview", "offer", "rejected", "no response", "no response", "no response")],
+        )
+
+    def test_status_spelling_is_normalised(self):
+        self.assertEqual(core.normalize_status("  No_Response "), "no response")
+        self.assertEqual(core.normalize_status(None), "")
+        self.assertTrue(core.is_stage_status("Interview"))
+        self.assertFalse(core.is_stage_status("sent"))
+        self.assertFalse(core.is_stage_status(""))
+
     def test_sent_log_blocks_resends_unless_ignored(self):
         body = "Amie,AMIE@acme.com,Acme,,\n"
         pending, skipped = self.classify(body, logged={"amie@acme.com"})

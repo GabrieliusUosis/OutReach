@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from tkinter import messagebox
 
+import send_emails as core
+
 from gui.dialogs import BulkImportDialog, RecruiterDialog
 from gui.helpers import person_key
 
@@ -166,7 +168,7 @@ class ContactsMixin:
             "role": row[c["role"]].strip() if "role" in c else "",
             "linkedin": row[c["linkedin"]].strip() if "linkedin" in c else "",
             "notes": row[c["notes"]].strip() if "notes" in c else "",
-            "status": row[c["status"]].strip().lower(),
+            "status": core.normalize_status(row[c["status"]]),
         }
         dlg = RecruiterDialog(self.root, self.ui_font, self.theme, self.dpi_scale, title="Edit Recruiter", initial=initial)
         self.root.wait_window(dlg)
@@ -196,7 +198,8 @@ class ContactsMixin:
         if "notes" in c:
             row[c["notes"]] = dlg.result["notes"]
         row[c["status"]] = dlg.result["status"]
-        if dlg.result["status"] not in ("sent", "replied"):
+        # Keep the sent date for anything that was emailed (sent or a later stage).
+        if dlg.result["status"] != "sent" and not core.is_stage_status(dlg.result["status"]):
             row[c["sent_at"]] = ""
 
         if self._save_csv_or_warn():
@@ -216,7 +219,7 @@ class ContactsMixin:
         c = self.csv_col_map
         for i in indices:
             row = self.csv_rows[i]
-            cur = row[c["status"]].strip().lower()
+            cur = core.normalize_status(row[c["status"]])
             if cur == "replied":
                 eff_ts = self._effective_sent_at(row)
                 row[c["status"]] = "sent" if eff_ts else ""
@@ -226,6 +229,31 @@ class ContactsMixin:
             self._push_undo(f"Toggle Replied ({len(indices)})", snap)
             self.refresh_all_indicators()
             self._set_status(f"Toggled Replied status on {len(indices)} row(s)", self.theme["replied"])
+        else:
+            self.csv_fieldnames, self.csv_col_map, self.csv_rows = snap
+
+    def set_stage_selected(self, stage: str) -> None:
+        """Set an application stage (e.g. "interview") on the selected rows; "" clears it."""
+        if self.is_busy:
+            return
+        indices = self._selected_row_indices()
+        if not indices:
+            return
+        snap = self._snapshot_csv()
+        c = self.csv_col_map
+        for i in indices:
+            row = self.csv_rows[i]
+            if stage:
+                row[c["status"]] = stage
+            elif core.is_stage_status(row[c["status"]]):
+                # Back to plain "sent" if it was emailed, otherwise to no status.
+                row[c["status"]] = "sent" if self._effective_sent_at(row) else ""
+        label = stage.capitalize() if stage else "Cleared stage"
+        if self._save_csv_or_warn():
+            self._push_undo(f"{label} ({len(indices)})", snap)
+            self.refresh_all_indicators()
+            msg = f"Marked {len(indices)} row(s) as {stage}" if stage else f"Cleared the stage on {len(indices)} row(s)"
+            self._set_status(msg, self.theme["replied"])
         else:
             self.csv_fieldnames, self.csv_col_map, self.csv_rows = snap
 
@@ -239,8 +267,8 @@ class ContactsMixin:
         c = self.csv_col_map
         changed = 0
         for i in indices:
-            cur = self.csv_rows[i][c["status"]].strip().lower()
-            if cur in ("sent", "replied"):
+            cur = core.normalize_status(self.csv_rows[i][c["status"]])
+            if cur == "sent" or core.is_stage_status(cur):
                 continue
             self.csv_rows[i][c["status"]] = "" if cur == "skip" else "skip"
             changed += 1

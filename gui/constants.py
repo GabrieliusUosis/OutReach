@@ -40,6 +40,8 @@ THEMES: dict[str, dict[str, str | bool]] = {
         "followup": "#6D28D9",
         "followup_bg": "#EDE9FE",
         "followup_row_bg": "#F5F3FF",
+        "interview": "#1D4ED8",
+        "interview_row_bg": "#EFF6FF",
         "sent_row_bg": "#F1F5F9",
         "sent_row_fg": "#94A3B8",
         "skip_row_bg": "#F8FAFC",
@@ -90,6 +92,8 @@ THEMES: dict[str, dict[str, str | bool]] = {
         "followup": "#C4B5FD",
         "followup_bg": "#3B0764",
         "followup_row_bg": "#231942",
+        "interview": "#93C5FD",
+        "interview_row_bg": "#172554",
         "sent_row_bg": "#141C2B",
         "sent_row_fg": "#64748B",
         "skip_row_bg": "#121926",
@@ -134,6 +138,10 @@ FILTER_OPTIONS = (
     "Follow-up",
     "Sent",
     "Replied",
+    "Interview",
+    "Offer",
+    "Rejected",
+    "No response",
     "Skipped",
     "Failed",
     "Issues",
@@ -150,7 +158,12 @@ PRIMARY_FILTER_PILLS = (
 )
 
 
+# Shown only once at least one contact is in that state.
 OPTIONAL_FILTER_PILLS = (
+    ("Interview", "Interview"),
+    ("Offer", "Offer"),
+    ("Rejected", "Rejected"),
+    ("No response", "No response"),
     ("Skipped", "Skipped"),
     ("Failed", "Failed"),
     ("Issues", "Issues"),
@@ -173,7 +186,22 @@ STATUS_SORT_ORDER = {
     "Skipped": 5,
     "Sent": 6,
     "Replied": 7,
+    "Interview": 8,
+    "Offer": 9,
+    "Rejected": 10,
+    "No response": 11,
 }
+
+
+# Application stages: (CSV status value, filter bucket / badge, row colour tag).
+# Contacts at any of these stages are never emailed again.
+STAGES = (
+    ("replied", "Replied", "replied"),
+    ("interview", "Interview", "interview"),
+    ("offer", "Offer", "offer"),
+    ("rejected", "Rejected", "closed"),
+    ("no response", "No response", "closed"),
+)
 
 
 TEMPLATES_DIR_NAME = "templates"

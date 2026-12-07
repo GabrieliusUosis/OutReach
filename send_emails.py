@@ -84,6 +84,10 @@ DEFAULT_MIN_DELAY = 25.0
 DEFAULT_MAX_DELAY = 60.0
 DEFAULT_FOLLOWUP_DAYS = 7
 
+# Application stages that mean "never email this contact again".
+# "replied" is the original one; the rest track how the application went.
+STAGE_STATUSES = ("replied", "interview", "offer", "rejected", "no response")
+
 EMAIL_REGEX = re.compile(r"^[^\s@<>(),;:\\\"\[\]]+@[^\s@<>(),;:\\\"\[\]]+\.[^\s@<>(),;:\\\"\[\]]+$")
 PLACEHOLDER_DOMAINS = ("@example.com", "@example.org", "@example.net")
 LOG_FIELDS = ["timestamp", "date", "email", "name", "company", "role", "status", "error"]
@@ -384,6 +388,16 @@ def get_greeting(now: dt.datetime | None = None, override: str | None = None) ->
     if 12 <= hour < 17:
         return "Good afternoon"
     return "Good evening"
+
+
+def normalize_status(value: str | None) -> str:
+    """Lower-case a CSV status and treat "No_Response", "no-response" etc. as "no response"."""
+    return " ".join((value or "").replace("_", " ").replace("-", " ").lower().split())
+
+
+def is_stage_status(value: str | None) -> bool:
+    """True for replied/interview/offer/rejected/no response: contacts that are never emailed again."""
+    return normalize_status(value) in STAGE_STATUSES
 
 
 def is_valid_email(address: str) -> bool:
@@ -998,12 +1012,12 @@ def classify_rows(
         role = (row[role_col].strip() if role_col else "") or default_role
         status = row[col_map["status"]].strip()
         sent_at = row[col_map["sent_at"]].strip()
-        status_lower = status.lower()
+        status_lower = normalize_status(status)
         email_lower = email.lower()
         label = email or name or f"row {csv_line}"
 
-        if status_lower == "replied":
-            skipped.append((csv_line, label, "already marked 'replied' in CSV"))
+        if status_lower in STAGE_STATUSES:
+            skipped.append((csv_line, label, f"already marked '{status_lower}' in CSV"))
             continue
         if status_lower == "sent":
             skipped.append((csv_line, label, "already marked 'sent' in CSV"))
