@@ -791,7 +791,8 @@
           <span>·</span>
           <span>Also for
             <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">Windows</a>,
-            <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach-macOS.zip">Mac (Apple Silicon)</a> &amp;
+            Mac (<a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach-macOS.zip">Apple Silicon</a> ·
+            <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach-macOS-Intel.zip">Intel</a>) &amp;
             <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach-linux-x86_64.tar.gz">Linux</a></span>
           <span>·</span>
           <span><a href="https://github.com/GabrieliusUosis/OutReach/releases/latest" target="_blank" rel="noopener">Release notes &amp; SHA-256</a></span>
@@ -967,7 +968,7 @@
 
         <div id="from-source" style="margin-top: 14px;">
           <details class="faq">
-            <summary>🍎 Intel Mac, or prefer running from source? Run straight from Python</summary>
+            <summary>Prefer running from source? Run straight from Python</summary>
             <div class="faq-body">
               OutReach uses only Python's built-in standard library (no <code>pip install</code> required). With Python 3.12+ installed, run:
 <pre>git clone https://github.com/GabrieliusUosis/OutReach.git
@@ -1084,15 +1085,26 @@ python3 app.py</pre>
       const builds = {
         win: ["OutReach.exe", "Download for Windows (.exe)"],
         mac: ["OutReach-macOS.zip", "Download for Mac (Apple Silicon)"],
+        macIntel: ["OutReach-macOS-Intel.zip", "Download for Mac (Intel)"],
         linux: ["OutReach-linux-x86_64.tar.gz", "Download for Linux (x86_64)"],
       };
-      const [file, label] = builds[os];
-      ["dlPrimary", "dlNav"].forEach(function (id) {
-        const el = document.getElementById(id);
-        if (el) el.href = base + file;
-      });
-      const lbl = document.getElementById("dlPrimaryLabel");
-      if (lbl) lbl.textContent = label;
+      function point(key) {
+        const [file, label] = builds[key];
+        ["dlPrimary", "dlNav"].forEach(function (id) {
+          const el = document.getElementById(id);
+          if (el) el.href = base + file;
+        });
+        const lbl = document.getElementById("dlPrimaryLabel");
+        if (lbl) lbl.textContent = label;
+      }
+      point(os);
+      // Chrome and Edge can say whether a Mac is Intel; Safari can't, so it gets the Apple Silicon build
+      // (the Intel one is linked just below the button).
+      if (os === "mac" && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+        navigator.userAgentData.getHighEntropyValues(["architecture"]).then(function (v) {
+          if (v.architecture === "x86") point("macIntel");
+        }).catch(function () {});
+      }
     })();
 
     (function () {
