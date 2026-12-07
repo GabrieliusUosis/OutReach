@@ -345,6 +345,35 @@ class DesktopAppSmokeTest(unittest.TestCase):
         self.assertEqual(ics.count("BEGIN:VEVENT"), 1)  # the replied contact gets no reminder
         self.assertIn(first[c["name"]].strip(), ics.replace("\r\n ", ""))
 
+    def test_email_guesser(self):
+        from gui.dialogs import EmailGuessDialog, RecruiterDialog
+
+        app = self.app
+        known = [("Lee Kim", "lkim@starlingbank.com", "Starling Bank"), ("Ann Lo", "ann.lo@gmail.com", "Starling Bank")]
+        dlg = EmailGuessDialog(self.root, app.ui_font, app.theme, 1.0, name="Aisha Khan", company="Starling Bank", known_contacts=known)
+        self.root.update()
+        self.assertEqual(dlg.var_domain.get(), "starlingbank.com")
+        self.assertTrue(dlg.listbox.get(0).startswith("akhan@starlingbank.com"))
+        self.assertIn("same format as Lee Kim", dlg.listbox.get(0))
+        dlg.var_domain.set("starling.co.uk")  # editing the domain updates the list
+        self.assertTrue(dlg.listbox.get(0).startswith("akhan@starling.co.uk"))
+        dlg.listbox.selection_clear(0, "end")
+        dlg.listbox.selection_set(1)
+        dlg._use()
+        self.assertEqual(dlg.result, "aisha.khan@starling.co.uk")
+
+        editor = RecruiterDialog(self.root, app.ui_font, app.theme, 1.0, title="Add Recruiter", known_contacts=known)
+        self.root.update()
+        editor._open_guesser()  # no name or company yet
+        self.assertIn("name and company", editor.error_lbl.cget("text"))
+        editor.vars["name"].set("Aisha Khan")
+        editor.vars["company"].set("Starling Bank")
+        with mock.patch("gui.dialogs.EmailGuessDialog") as picker, mock.patch.object(editor, "wait_window"):
+            picker.return_value.result = "akhan@starlingbank.com"
+            editor._open_guesser()
+        self.assertEqual(editor.vars["email"].get(), "akhan@starlingbank.com")
+        editor.destroy()
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap

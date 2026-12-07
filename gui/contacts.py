@@ -72,10 +72,15 @@ class ContactsMixin:
                 pass
         return out
 
+    def _known_contacts(self) -> list[tuple[str, str, str]]:
+        """(name, email, company) for every contact, so Guess can reuse a company's domain and format."""
+        c = self.csv_col_map
+        return [(row[c["name"]], row[c["email"]], row[c["company"]]) for row in self.csv_rows if row[c["email"]].strip()]
+
     def add_recruiter(self) -> None:
         if self.is_busy:
             return
-        dlg = RecruiterDialog(self.root, self.ui_font, self.theme, self.dpi_scale, title="Add Recruiter")
+        dlg = RecruiterDialog(self.root, self.ui_font, self.theme, self.dpi_scale, title="Add Recruiter", known_contacts=self._known_contacts())
         self.root.wait_window(dlg)
         if not dlg.result:
             return
@@ -170,7 +175,9 @@ class ContactsMixin:
             "notes": row[c["notes"]].strip() if "notes" in c else "",
             "status": core.normalize_status(row[c["status"]]),
         }
-        dlg = RecruiterDialog(self.root, self.ui_font, self.theme, self.dpi_scale, title="Edit Recruiter", initial=initial)
+        dlg = RecruiterDialog(
+            self.root, self.ui_font, self.theme, self.dpi_scale, title="Edit Recruiter", initial=initial, known_contacts=self._known_contacts()
+        )
         self.root.wait_window(dlg)
         if not dlg.result:
             return
