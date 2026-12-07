@@ -62,11 +62,29 @@ class PasteContactsTests(unittest.TestCase):
             "No\tEmail\t\tAcme\t\t\n"
         )
         records, invalid = helpers.parse_bulk_rows(text)
-        self.assertEqual(invalid, 1)
-        self.assertEqual(records, [{
+        self.assertEqual(invalid, 0)
+        self.assertEqual(records[0], {
             "name": "Amie Box", "email": "amie@acme.com", "company": "Acme",
             "title": "Campus Recruiter", "role": "", "linkedin": "", "notes": "met at fair",
-        }])
+        })
+        # A blank email is kept: the contact shows as "No Email" until one is added.
+        self.assertEqual((records[1]["name"], records[1]["email"]), ("No Email", ""))
+
+    def test_rows_missing_name_company_or_with_bad_email_are_skipped(self):
+        text = (
+            "Name,Email,Company\n"
+            ",nobody@acme.com,Acme\n"
+            "No Company,nc@acme.com,\n"
+            "Bad Email,not-an-email,Acme\n"
+            "Good,good@acme.com,Acme\n"
+        )
+        records, invalid = helpers.parse_bulk_rows(text)
+        self.assertEqual(invalid, 3)
+        self.assertEqual([r["name"] for r in records], ["Good"])
+
+    def test_position_is_still_the_target_role_outside_linkedin(self):
+        records, _ = helpers.parse_bulk_rows("Name,Email,Company,Position\nJo,jo@acme.com,Acme,SWE intern\n")
+        self.assertEqual((records[0]["role"], records[0]["title"]), ("SWE intern", ""))
 
     def test_headerless_rows_use_column_order(self):
         records, invalid = helpers.parse_bulk_rows("Lee Kim, lee@beta.io, Beta, Data roles, linkedin.com/in/lee\n")
@@ -81,6 +99,81 @@ class PasteContactsTests(unittest.TestCase):
 
     def test_blank_input(self):
         self.assertEqual(helpers.parse_bulk_rows("  \n\n"), ([], 0))
+
+
+# Shaped like LinkedIn's "Download your data" Connections.csv: notes above the
+# header, Position is the contact's own job, and most emails are blank.
+LINKEDIN_EXPORT = (
+    "Notes:\r\n"
+    '"When exporting your connection data, you may notice that some of the email addresses are missing. '
+    'You will only see email addresses for connections who have allowed it."\r\n'
+    "\r\n"
+    "First Name,Last Name,URL,Email Address,Company,Position,Connected On\r\n"
+    "Amie,Box,https://www.linkedin.com/in/amie-box,,Acme Corp,Campus Recruiter,03 Nov 2026\r\n"
+    "Priya,Shah,https://www.linkedin.com/in/priya-shah,priya@beta.io,Beta,\"Talent Partner, Early Careers\",14 Oct 2026\r\n"
+    "Lee,Kim,https://www.linkedin.com/in/lee-kim,,,Student,01 Sep 2026\r\n"
+)
+
+
+class LinkedInImportTests(unittest.TestCase):
+    def setUp(self):
+        self.records, self.invalid = helpers.parse_bulk_rows(LINKEDIN_EXPORT)
+
+    def test_notes_above_the_header_are_skipped(self):
+        self.assertEqual([r["name"] for r in self.records], ["Amie Box", "Priya Shah"])
+
+    def test_columns_map_to_the_right_fields(self):
+        self.assertEqual(self.records[1], {
+            "name": "Priya Shah",
+            "email": "priya@beta.io",
+            "company": "Beta",
+            "title": "Talent Partner, Early Careers",
+            "role": "",
+            "linkedin": "https://www.linkedin.com/in/priya-shah",
+            "notes": "",
+        })
+
+    def test_contacts_without_email_are_kept(self):
+        self.assertEqual(self.records[0]["email"], "")
+        self.assertEqual(self.records[0]["title"], "Campus Recruiter")
+
+    def test_contacts_without_a_company_are_skipped(self):
+        self.assertEqual(self.invalid, 1)
+
+    def test_csv_file_with_byte_order_mark(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "Connections.csv"
+            path.write_bytes(LINKEDIN_EXPORT.encode("utf-8-sig"))
+            records, invalid = helpers.parse_merge_csv(path)
+        self.assertEqual((len(records), invalid), (2, 1))
+
+
+class FilterNewContactsTests(unittest.TestCase):
+    def contact(self, name, email="", company="Acme"):
+        return {"name": name, "email": email, "company": company}
+
+    def test_matches_by_email_when_there_is_one(self):
+        new, dups, no_email = helpers.filter_new_contacts(
+            [self.contact("Amie", "AMIE@acme.com"), self.contact("Amie again", "amie@acme.com"), self.contact("Jo", "jo@acme.com")],
+            existing_emails={"jo@acme.com"},
+            existing_people=set(),
+        )
+        self.assertEqual(([c["name"] for c in new], dups, no_email), (["Amie"], 2, 0))
+
+    def test_matches_by_name_and_company_without_email(self):
+        new, dups, no_email = helpers.filter_new_contacts(
+            [self.contact("Amie  Box"), self.contact("amie box"), self.contact("Lee Kim"), self.contact("Lee Kim", company="Beta")],
+            existing_emails=set(),
+            existing_people={helpers.person_key("Lee Kim", "ACME")},
+        )
+        self.assertEqual(([(c["name"], c["company"]) for c in new], dups, no_email), ([("Amie  Box", "Acme"), ("Lee Kim", "Beta")], 2, 2))
+
+    def test_reimporting_the_same_export_adds_nobody(self):
+        records, _ = helpers.parse_bulk_rows(LINKEDIN_EXPORT)
+        emails = {r["email"] for r in records if r["email"]}
+        people = {helpers.person_key(r["name"], r["company"]) for r in records}
+        new, dups, _ = helpers.filter_new_contacts(records, emails, people)
+        self.assertEqual((new, dups), ([], 2))
 
 
 class UrlTests(unittest.TestCase):

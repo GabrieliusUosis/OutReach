@@ -65,7 +65,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - Already-emailed contacts appear **greyed out (`✓ Sent`)** with a **Hide sent** checkbox.
   - Mark responses with **★ Replied** (`replied` rows are always skipped by both the app and CLI), separate **Their Title** from **Target Role** and private **Notes**, and click **↗ Open** for LinkedIn URLs.
   - Automatic **`Follow up (Nd)`** badge highlights unanswered contacts after `FOLLOWUP_DAYS` (default `7`) with a **1-click `Queue Follow-ups (N) →`** button that selects all due contacts, switches to the **Follow Up** template, and auto-unchecks the PDF attachment.
-  - **Import / Paste** directly from Excel/Google Sheets/CSV with automatic duplicate skipping, column sorting, **Undo ↩ (`Ctrl+Z`)**, and easy unselection (**`Clear`**, click empty space, `Escape`, or right-click).
+  - **Import / Paste** directly from Excel/Google Sheets/CSV, or LinkedIn's `Connections.csv` export (Settings → Data privacy → Get a copy of your data → Connections), with automatic duplicate skipping, column sorting, **Undo ↩ (`Ctrl+Z`)**, and easy unselection (**`Clear`**, click empty space, `Escape`, or right-click).
 - **Templates Tab & Multiple CVs**:
   - Manage multiple templates (`email_template.txt`, `templates/founder_eng.txt`, `templates/internship.txt`, `templates/full_time.txt`, `templates/follow_up.txt`, plus your own).
   - Clickable placeholder chips (`{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`) and `[[option A|option B]]` phrasing variations with a **Shuffle** preview button.

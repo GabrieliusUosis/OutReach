@@ -83,16 +83,85 @@ def list_available_templates(base_dir: Path, active_path: Path) -> list[tuple[st
     return items
 
 
+def _normalize_header(header: str) -> str:
+    return re.sub(r"\s+", " ", (header or "").strip().lower().replace("_", " ").replace("-", " "))
+
+
 def _match_header_key(header: str) -> str | None:
-    norm = re.sub(r"\s+", " ", (header or "").strip().lower().replace("_", " ").replace("-", " "))
+    norm = _normalize_header(header)
     for canonical, aliases in HEADER_ALIASES.items():
         if norm in aliases:
             return canonical
     return None
 
 
+# How far down to look for the header row. LinkedIn's Connections.csv puts a
+# few lines of notes above it.
+_HEADER_SEARCH_ROWS = 10
+
+
+def _find_header(rows: list[list[str]]) -> tuple[int, dict[str, int]] | None:
+    """Return (row index, {field: column}) for the first row that looks like a header."""
+    for row_idx, row in enumerate(rows[:_HEADER_SEARCH_ROWS]):
+        normalized = [_normalize_header(cell) for cell in row]
+        # LinkedIn's export is recognisable by its "Connected On" column. Its
+        # "Position" is the contact's own job, not the role being applied for.
+        is_linkedin = "connected on" in normalized
+        recognized: dict[str, int] = {}
+        for col_idx, cell in enumerate(row):
+            key = _match_header_key(cell)
+            if is_linkedin and normalized[col_idx] == "position":
+                key = "title"
+            if key is not None and key not in recognized:
+                recognized[key] = col_idx
+        if len(recognized) >= 2 and ("email" in recognized or "company" in recognized or "name" in recognized):
+            return row_idx, recognized
+    return None
+
+
+def person_key(name: str, company: str) -> tuple[str, str]:
+    """Case- and space-insensitive (name, company) key for spotting the same contact twice."""
+    return (" ".join(name.lower().split()), " ".join(company.lower().split()))
+
+
+def filter_new_contacts(
+    records: list[dict[str, str]],
+    existing_emails: set[str],
+    existing_people: set[tuple[str, str]],
+) -> tuple[list[dict[str, str]], int, int]:
+    """Drop contacts that are already in the list (or repeated within records).
+
+    Contacts with an email are matched by email; contacts without one by name
+    and company. Returns (new_records, duplicate_count, new_without_email_count).
+    """
+    seen = {e.lower() for e in existing_emails if e}
+    seen_people = set(existing_people)
+    new_items: list[dict[str, str]] = []
+    dups = 0
+    no_email = 0
+    for r in records:
+        em = r["email"].lower()
+        person = person_key(r["name"], r["company"])
+        if em:
+            if em in seen:
+                dups += 1
+                continue
+            seen.add(em)
+        else:
+            if person in seen_people:
+                dups += 1
+                continue
+            no_email += 1
+        seen_people.add(person)
+        new_items.append(r)
+    return new_items, dups, no_email
+
+
 def parse_bulk_rows(raw_text: str) -> tuple[list[dict[str, str]], int]:
     """Parse pasted tab/comma/semicolon rows into recruiter dicts.
+
+    Rows with a blank email are kept (they show as "No Email" until one is
+    added); rows missing a name or company, or with an invalid email, are not.
 
     Returns (valid_records, incomplete_or_invalid_count).
     """
@@ -104,7 +173,7 @@ def parse_bulk_rows(raw_text: str) -> tuple[list[dict[str, str]], int]:
     if not lines:
         return [], 0
 
-    sample = "\n".join(lines[:5])
+    sample = "\n".join(lines[:_HEADER_SEARCH_ROWS])
     if "\t" in sample:
         delimiter = "\t"
     elif "," in sample:
@@ -119,12 +188,15 @@ def parse_bulk_rows(raw_text: str) -> tuple[list[dict[str, str]], int]:
     if not parsed_rows:
         return [], 0
 
-    # Detect header row if at least 2 recognized column names appear
-    header_matches = {idx: _match_header_key(cell) for idx, cell in enumerate(parsed_rows[0])}
-    recognized = {k: idx for idx, k in header_matches.items() if k is not None}
-    has_header = len(recognized) >= 2 and ("email" in recognized or "company" in recognized or "name" in recognized)
+    header = _find_header(parsed_rows)
+    has_header = header is not None
+    if header is not None:
+        header_idx, recognized = header
+        data_rows = parsed_rows[header_idx + 1:]
+    else:
+        recognized = {}
+        data_rows = parsed_rows
 
-    data_rows = parsed_rows[1:] if has_header else parsed_rows
     records: list[dict[str, str]] = []
     invalid_count = 0
 
@@ -133,7 +205,7 @@ def parse_bulk_rows(raw_text: str) -> tuple[list[dict[str, str]], int]:
             if has_header:
                 idx = recognized.get(key)
                 return row[idx].strip() if (idx is not None and idx < len(row)) else ""
-            return row[pos].strip() if pos < len(row) else ""
+            return row[pos].strip() if 0 <= pos < len(row) else ""
 
         name = get_col("name", 0)
         if not name and has_header:
@@ -148,7 +220,7 @@ def parse_bulk_rows(raw_text: str) -> tuple[list[dict[str, str]], int]:
         linkedin_raw = get_col("linkedin", 4)
         notes = get_col("notes", 5)
 
-        if not name or not company or not core.is_valid_email(email):
+        if not name or not company or (email and not core.is_valid_email(email)):
             invalid_count += 1
             continue
 
