@@ -286,7 +286,7 @@ class ShortcutsDialog(tk.Toplevel):
         tk.Label(box, text="Keyboard Shortcuts", bg=theme["surface"], fg=theme["text"], font=(ui_font, 13, "bold"), anchor="w").pack(fill="x", pady=(0, s(10)))
 
         shortcuts = [
-            ("Ctrl + 1 / 2 / 3 / 4", "Switch between Recruiters, Templates, Send, Settings"),
+            ("Ctrl + 1 / 2 / 3 / 4 / 5", "Switch between Recruiters, Templates, Send, Settings, Stats"),
             ("Ctrl + S", "Save active template or settings"),
             ("Ctrl + F", "Jump to Recruiter search box"),
             ("Ctrl + N", "Add a new recruiter"),

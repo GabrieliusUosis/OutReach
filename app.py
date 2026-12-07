@@ -47,6 +47,7 @@ from gui.tasks import TasksMixin
 from gui.replies import RepliesMixin
 from gui.updates import UpdatesMixin
 from gui.data_tools import DataToolsMixin
+from gui.view_stats import StatsViewMixin
 
 # Enable crisp high-DPI rendering on Windows before creating Tk root.
 if sys.platform == "win32":
@@ -72,6 +73,7 @@ class OutreachApp(
     RepliesMixin,
     UpdatesMixin,
     DataToolsMixin,
+    StatsViewMixin,
 ):
     """The main window. Each screen and area of logic lives in its own mixin under gui/."""
 
@@ -326,6 +328,7 @@ class OutreachApp(
         self.root.bind_all("<Control-Key-2>", lambda _e: self._shortcut_view("template"))
         self.root.bind_all("<Control-Key-3>", lambda _e: self._shortcut_view("send"))
         self.root.bind_all("<Control-Key-4>", lambda _e: self._shortcut_view("settings"))
+        self.root.bind_all("<Control-Key-5>", lambda _e: self._shortcut_view("stats"))
         self.root.bind_all("<Control-s>", self._shortcut_save)
         self.root.bind_all("<Control-S>", self._shortcut_save)
         self.root.bind_all("<Control-f>", self._shortcut_search)
@@ -1026,6 +1029,7 @@ class OutreachApp(
             ("recruiters", "Recruiters", "CSV, replies & notes"),
             ("template", "Templates", "Edit & live preview"),
             ("send", "Send", "Test & live batch"),
+            ("stats", "Stats", "Replies & weekly sends"),
             ("settings", "Settings", "Email, PDF & limits"),
         ]
         for key, label, subtitle in nav_items:
@@ -1077,6 +1081,7 @@ class OutreachApp(
         self._build_template_view()
         self._build_send_view()
         self._build_settings_view()
+        self._build_stats_view()
 
         # Subtle bottom status bar with clickable Undo button
         tk.Frame(self.root, bg=t["border"], height=1).pack(fill="x")
@@ -1166,6 +1171,8 @@ class OutreachApp(
             self.update_live_preview()
         elif key == "send":
             self.refresh_send_summary()
+        elif key == "stats":
+            self.refresh_stats()
 
 
 def main() -> int:

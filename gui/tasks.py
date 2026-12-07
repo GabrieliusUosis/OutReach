@@ -530,10 +530,12 @@ class TasksMixin:
         pdf_cache: dict[Path | None, tuple[bytes | None, str | None, str]] = {}
         item_templates: list[str] = []
         item_pdfs: list[tuple[bytes | None, str | None, str]] = []
+        template_by_email: dict[str, str] = {}  # recorded in sent_log.csv for the Stats screen
         try:
             for rec in to_send:
                 _, _, t_lbl, t_path = pick_tpl(rec)
                 item_templates.append(t_lbl)
+                template_by_email[rec.email.lower()] = core.template_label(t_path)
                 item_pdfs.append(self._load_validated_pdf_for_template(t_path, cfg.max_attachment_bytes, pdf_cache))
         except (ValueError, FileNotFoundError) as exc:
             messagebox.showerror("Cannot Start Send", str(exc), parent=self.root)
@@ -661,6 +663,7 @@ class TasksMixin:
                                 role=rec.role,
                                 status="failed",
                                 error=err_text,
+                                template=template_by_email.get(rec.email.lower(), ""),
                             )
                             self.event_queue.put(("row_update", {"idx": rec.row_index, "status": "failed", "sent_at": ""}))
                             self.event_queue.put(("log", {"text": f"[{i}/{total_batch}] [ERR] {rec.email} — {err_text}", "tag": "err"}))
@@ -677,6 +680,7 @@ class TasksMixin:
                                 company=rec.company,
                                 role=rec.role,
                                 status="sent",
+                                template=template_by_email.get(rec.email.lower(), ""),
                             )
                             self.event_queue.put(("row_update", {"idx": rec.row_index, "status": "sent", "sent_at": ts}))
                             fup_tag = " [follow-up]" if rec.email.lower() in fup_emails else ""

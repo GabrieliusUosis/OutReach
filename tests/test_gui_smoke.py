@@ -44,7 +44,7 @@ class DesktopAppSmokeTest(unittest.TestCase):
         self.assertEqual(len(self.app.rec_tree.get_children()), 2)
 
     def test_every_screen_opens(self):
-        for view in ("recruiters", "template", "send", "settings"):
+        for view in ("recruiters", "template", "send", "settings", "stats"):
             with self.subTest(view=view):
                 self.app.show_view(view)
                 self.root.update()
@@ -301,6 +301,22 @@ class DesktopAppSmokeTest(unittest.TestCase):
             app.var_warn_off_hours.set(False)
             self.assertTrue(app._confirm_send_time(saturday))
             box.askyesno.assert_not_called()
+
+    def test_stats_screen(self):
+        app = self.app
+        c = app.csv_col_map
+        snap = app._snapshot_csv()
+        self.addCleanup(self._restore_snapshot, snap)
+        first = app.csv_rows[0]
+        first[c["status"]], first[c["sent_at"]] = "replied", dt.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        app.show_view("stats")
+        self.root.update()
+        self.assertEqual(app.stat_emailed[0].cget("text"), "1")
+        self.assertEqual(app.stat_rate[0].cget("text"), "100%")
+        self.assertEqual(app.stat_week[0].cget("text"), "1")
+        company = first[c["company"]].strip()
+        self.assertEqual(app.stats_company_tree.item(app.stats_company_tree.get_children()[0])["values"][0], company)
+        self.assertTrue(app.stats_chart.find_all())  # the chart drew
 
     def _restore_snapshot(self, snap):
         app = self.app

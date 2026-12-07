@@ -99,7 +99,7 @@ STAGE_STATUSES = ("replied", "interview", "offer", "rejected", "no response")
 
 EMAIL_REGEX = re.compile(r"^[^\s@<>(),;:\\\"\[\]]+@[^\s@<>(),;:\\\"\[\]]+\.[^\s@<>(),;:\\\"\[\]]+$")
 PLACEHOLDER_DOMAINS = ("@example.com", "@example.org", "@example.net")
-LOG_FIELDS = ["timestamp", "date", "email", "name", "company", "role", "status", "error"]
+LOG_FIELDS = ["timestamp", "date", "email", "name", "company", "role", "status", "error", "template"]
 SUPPORTED_PLACEHOLDERS = (
     "greeting",
     "first_name",
@@ -1068,6 +1068,38 @@ def days_since_sent(sent_at: str, now: dt.datetime | None = None) -> int | None:
     return (ref.date() - parsed.date()).days
 
 
+def template_label(path: Path | str) -> str:
+    """Name a template the way the app shows it: "Default" for email_template.txt, else "Founder Eng" etc."""
+    name = Path(path).name
+    if name == DEFAULT_TEMPLATE:
+        return "Default"
+    stem = Path(name).stem
+    return " ".join(part.capitalize() for part in re.split(r"[_\-]+", stem) if part) or stem
+
+
+def _sent_log_fieldnames(log_path: Path) -> list[str]:
+    """The header to append with. A log from before a column was added (e.g. 'template') is upgraded
+    once, rows kept as they are; if that can't be done, appending carries on with the old header."""
+    with log_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        header = next(csv.reader(handle), [])
+    if all(f in header for f in LOG_FIELDS):
+        return header
+    upgraded = LOG_FIELDS + [f for f in header if f and f not in LOG_FIELDS]
+    tmp_path = log_path.with_name(log_path.name + ".tmp")
+    try:
+        with log_path.open("r", encoding="utf-8-sig", newline="") as src:
+            rows = list(csv.DictReader(src))
+        with tmp_path.open("w", encoding="utf-8", newline="") as dst:
+            writer = csv.DictWriter(dst, fieldnames=upgraded, extrasaction="ignore")
+            writer.writeheader()
+            writer.writerows(rows)
+        os.replace(tmp_path, log_path)
+        return upgraded
+    except OSError:
+        tmp_path.unlink(missing_ok=True)
+        return header
+
+
 def append_sent_log(
     log_path: Path,
     *,
@@ -1079,11 +1111,13 @@ def append_sent_log(
     role: str,
     status: str,
     error: str = "",
+    template: str = "",
 ) -> None:
     """Append a single send outcome immediately and flush to disk."""
     file_exists = log_path.is_file() and log_path.stat().st_size > 0
+    fieldnames = _sent_log_fieldnames(log_path) if file_exists else LOG_FIELDS
     with log_path.open("a", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=LOG_FIELDS)
+        writer = csv.DictWriter(handle, fieldnames=fieldnames, extrasaction="ignore")
         if not file_exists:
             writer.writeheader()
         writer.writerow(
@@ -1096,6 +1130,7 @@ def append_sent_log(
                 "role": role,
                 "status": status,
                 "error": error,
+                "template": template,
             }
         )
         handle.flush()
@@ -1979,6 +2014,7 @@ def main(argv: list[str] | None = None) -> int:
                     timestamp = now.strftime("%Y-%m-%d %H:%M:%S")
                     date_str = now.strftime("%Y-%m-%d")
                     greeting = get_greeting(now=now, override=args.greeting)
+                    tpl_label = template_label(pick_template(rec.title)[2])
 
                     try:
                         s_tpl, b_tpl, tpl_used = pick_template(rec.title)
@@ -2020,6 +2056,7 @@ def main(argv: list[str] | None = None) -> int:
                             company=rec.company,
                             role=rec.role,
                             status="failed",
+                            template=tpl_label,
                             error=err_text,
                         )
                     else:
@@ -2036,6 +2073,7 @@ def main(argv: list[str] | None = None) -> int:
                             company=rec.company,
                             role=rec.role,
                             status="sent",
+                            template=tpl_label,
                         )
 
                     if not save_recruiters_csv(csv_path, fieldnames, raw_rows) and not csv_lock_warned:
