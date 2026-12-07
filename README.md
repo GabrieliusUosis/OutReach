@@ -81,6 +81,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - **Forgot-attachment guard**: warns if an email says *"attached"* / *"see my CV"* while PDF attachment is off or missing.
   - **Placeholder guard**: catches forgotten `[Company]`, `<insert name>`, `TODO`, `TBD`, `FIXME`, `XXX`, or stray `{braces}` (while ignoring valid `[[option A|option B]]` variations).
   - **Bounce-typo checker**: flags suspicious addresses like `@gamil.com`, `@gmial.com`, `@outlok.com`, `@protonmial.com`, `.con`, `.co.u`, double dots (`..`), trailing dots, or stray spaces — with suggested fixes.
+  - **Email domain check**: before a live batch, OutReach looks up each recipient's domain in DNS (just the domain, such as `monzo.com`, never the full address) and offers to skip addresses that would bounce because the domain doesn't exist or can't receive email, like `@starlingbnak.com`. Skipped rows are left as they are so you can fix them. It uses your computer's DNS settings, takes a moment, and is skipped silently when you're offline; turn it off in Settings. The CLI skips those addresses with a `[SKIP]` line, and `--dry-run` warns about them.
 - **Send Tab**:
   - Send to **All ready recruiters**, **Selected rows only** (with opt-in follow-up resend while keeping `replied`, other stage & `skip` rows protected), or **1-click `Queue Follow-ups`**.
   - **Auto-match by title** automatically sends `Founder Eng` to Founders/CTOs/CEOs/Engineering leaders and your chosen template to recruiters (pauses on `Follow Up` templates). Switching to a `Follow Up` template automatically unchecks `Attach PDF` and restores it when switching back.
@@ -218,6 +219,7 @@ One `KEY=value` per line. Blank lines and lines starting with `#` are ignored; v
 | `ONBOARDING_COMPLETED` | `true` once the welcome wizard is finished | `false` |
 | `AUTO_CHECK_REPLIES` | Check for replies when the app opens and before queueing follow-ups (`true`/`false`) | `true` |
 | `WARN_OUTSIDE_WORK_HOURS` | Warn before a live send late at night or at the weekend (`true`/`false`) | `true` |
+| `CHECK_EMAIL_DOMAINS` | Look up recipients' email domains before a live send and skip ones that would bounce (`true`/`false`) | `true` |
 | `IMAP_HOST`, `IMAP_PORT`, `IMAP_SECURITY` | Reply-check overrides (`IMAP_SECURITY` is `ssl` or `starttls`) | Gmail `imap.gmail.com:993` `ssl`; Bridge `127.0.0.1:1143` `starttls` |
 | `CHECK_FOR_UPDATES` | Check GitHub for a newer version once a week when the app opens (`true`/`false`) | `true` |
 | `LAST_UPDATE_CHECK`, `NOTIFIED_UPDATE_VERSION` | Set by the app so the weekly check runs once a week and mentions each new version once | — |
@@ -275,7 +277,7 @@ Found a bug, need help connecting your email, or have a suggestion? Email **gabr
 
 ## Privacy & Release Signing Policy
 
-- **Privacy:** OutReach does not collect telemetry, analytics, or personal data. It only connects to your chosen email provider (Gmail, Microsoft Graph, or Proton Mail) when you sign in, verify credentials, send emails or check for replies. The update check asks GitHub's public API for the latest version number and sends nothing about you, your contacts or your settings; turn the weekly check off in Settings with *Check automatically once a week*.
+- **Privacy:** OutReach does not collect telemetry, analytics, or personal data. It only connects to your chosen email provider (Gmail, Microsoft Graph, or Proton Mail) when you sign in, verify credentials, send emails or check for replies. Before a live send it looks up each recipient's email domain (not the address) through your computer's usual DNS server, which you can turn off in Settings. The update check asks GitHub's public API for the latest version number and sends nothing about you, your contacts or your settings; turn the weekly check off in Settings with *Check automatically once a week*.
 - **Automated Releases:** Official Windows `OutReach.exe` releases are built directly from this public repository by GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)) with a matching SHA-256 checksum (`OutReach.exe.sha256.txt`). Team roles: maintained solely by the repository owner (**Gabrielius Uosis**).
 - **Versioning:** the version lives in [`version.py`](version.py). Bump it before tagging a release: the release build stops if the tag (e.g. `v1.3.0`) doesn't match.
 - **Code Signing:** Pending free open-source code signing (e.g. SignPath Foundation); until enabled, release builds are published unsigned with SHA-256 checksums.

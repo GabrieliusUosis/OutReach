@@ -374,6 +374,45 @@ class DesktopAppSmokeTest(unittest.TestCase):
         self.assertEqual(editor.vars["email"].get(), "akhan@starlingbank.com")
         editor.destroy()
 
+    def test_domain_check_before_send(self):
+        import send_emails as core
+
+        app = self.app
+        recs = [
+            core.RecruiterRow(0, 2, "Sam Okafor", "sam@monzo.com", "Monzo", "", "", ""),
+            core.RecruiterRow(1, 3, "Aisha Khan", "aisha@starlingbnak.com", "Starling Bank", "", "", ""),
+        ]
+        self.addCleanup(app.var_check_domains.set, True)
+
+        def slow_lookup(emails):  # slow enough that the window has to keep running while it waits
+            emails = list(emails)
+            time.sleep(0.3)
+            return [(e, "the domain starlingbnak.com doesn't exist") for e in emails if "starlingbnak" in e]
+
+        with mock.patch("gui.tasks.domain_check.find_undeliverable", side_effect=slow_lookup), mock.patch("gui.tasks.messagebox") as box:
+            box.askyesno.return_value = True
+            self.assertEqual(app._drop_undeliverable(recs), recs[:1])  # skip the bad one, keep the rest
+            self.assertIn("Aisha Khan <aisha@starlingbnak.com>: the domain starlingbnak.com doesn't exist", box.askyesno.call_args.args[1])
+            self.assertFalse(app.is_busy)
+
+            box.askyesno.return_value = False
+            self.assertIsNone(app._drop_undeliverable(recs))  # cancel the whole send
+
+            self.assertIsNone(app._drop_undeliverable(recs[1:]))  # nobody left to send to
+            box.showwarning.assert_called_once()
+
+            box.reset_mock()
+            self.assertEqual(app._drop_undeliverable(recs[:1]), recs[:1])
+            box.askyesno.assert_not_called()
+
+        with mock.patch("gui.tasks.domain_check.find_undeliverable", side_effect=OSError("boom")):
+            self.assertEqual(app._drop_undeliverable(recs), recs)  # a failed check never blocks sending
+
+        app.var_check_domains.set(False)
+        with mock.patch("gui.tasks.domain_check.find_undeliverable") as lookup:
+            self.assertEqual(app._drop_undeliverable(recs), recs)
+            lookup.assert_not_called()
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap

@@ -381,6 +381,7 @@ def write_env_file(env_path: Path, data: dict[str, str]) -> None:
             f"ONBOARDING_COMPLETED={format_env_value(data.get('ONBOARDING_COMPLETED', 'false'))}",
             f"AUTO_CHECK_REPLIES={format_env_value(data.get('AUTO_CHECK_REPLIES', 'true'))}",
             f"WARN_OUTSIDE_WORK_HOURS={format_env_value(data.get('WARN_OUTSIDE_WORK_HOURS', 'true'))}",
+            f"CHECK_EMAIL_DOMAINS={format_env_value(data.get('CHECK_EMAIL_DOMAINS', 'true'))}",
             f"CHECK_FOR_UPDATES={format_env_value(data.get('CHECK_FOR_UPDATES', 'true'))}",
         ]
     )

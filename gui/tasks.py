@@ -6,19 +6,24 @@ import datetime as dt
 import queue
 import random
 import threading
+import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
+from typing import Callable, TypeVar
 
 try:
     import winsound
 except ImportError:
     winsound = None  # type: ignore[assignment]
 
+import domain_check
 import send_emails as core
 
 from gui.constants import TEMPLATES_DIR_NAME
 from gui.dialogs import ConfirmSendDialog
 from gui.helpers import is_founder_or_eng_title, prettify_template_stem
+
+T = TypeVar("T")
 
 
 class TasksMixin:
@@ -353,6 +358,84 @@ class TasksMixin:
             self._set_status(f"Not sent. A good time to send: {best}.", self.theme["text_secondary"])
         return go
 
+    def _wait_for_background(self, fn: Callable[[], T], status: str) -> T | None:
+        """Run fn on a worker thread while the window stays responsive. None if it failed or the app closed."""
+        done = threading.Event()
+        box: dict[str, T] = {}
+
+        def run() -> None:
+            try:
+                box["value"] = fn()
+            except Exception:  # a failed check must never block sending
+                pass
+            finally:
+                done.set()
+
+        threading.Thread(target=run, daemon=True).start()
+        if not done.wait(0.15):  # most checks finish (or hit the cache) before there's anything to show
+            finished = tk.BooleanVar(master=self.root, value=False)
+
+            def poll() -> None:
+                if done.is_set():
+                    finished.set(True)
+                else:
+                    self.root.after(50, poll)
+
+            self._set_busy(True)
+            self._set_status(status, self.theme["text_secondary"])
+            try:
+                self.root.after(50, poll)
+                self.root.wait_variable(finished)
+            except tk.TclError:  # window closed while waiting
+                return None
+            finally:
+                if self.root.winfo_exists():
+                    self._set_busy(False)
+        return box.get("value")
+
+    def _drop_undeliverable(self, recs: list[core.RecruiterRow]) -> list[core.RecruiterRow] | None:
+        """Look up each recipient's email domain and offer to skip the ones that would bounce.
+        Returns the contacts to send to, or None to cancel the send."""
+        if not self.var_check_domains.get() or not recs:
+            return recs
+        problems = self._wait_for_background(
+            lambda: domain_check.find_undeliverable(r.email for r in recs),
+            f"Checking {len(recs)} email address(es)…",
+        )
+        if not problems:
+            return recs
+        reasons = {email.lower(): reason for email, reason in problems}
+        bad = [r for r in recs if r.email.lower() in reasons]
+        good = [r for r in recs if r.email.lower() not in reasons]
+        lines = "\n".join(f"•  {r.name} <{r.email}>: {reasons[r.email.lower()]}" for r in bad[:8])
+        if len(bad) > 8:
+            lines += f"\n…and {len(bad) - 8} more"
+        if not good:
+            messagebox.showwarning(
+                "Emails Would Bounce",
+                f"None of these addresses can receive email:\n\n{lines}\n\n"
+                "Check the addresses (double-click a row to edit it) and try again.\n\n"
+                "(You can turn this check off in Settings.)",
+                parent=self.root,
+            )
+            self._set_status("Not sent: the email domains don't exist.", self.theme["text_secondary"])
+            return None
+        go = messagebox.askyesno(
+            "Some Emails Would Bounce",
+            f"{len(bad)} of {len(recs)} addresses can't receive email:\n\n{lines}\n\n"
+            f"Skip {'it' if len(bad) == 1 else 'them'} and continue with the other {len(good)}?\n\n"
+            "Skipped rows stay as they are so you can fix the address. You can turn this check off in Settings.",
+            icon="warning",
+            default="yes",
+            parent=self.root,
+        )
+        if not go:
+            self._set_status("Not sent.", self.theme["text_secondary"])
+            return None
+        for r in bad:
+            self.append_log(f"Skipped {r.name} <{r.email}>: {reasons[r.email.lower()]}", "warn")
+        return good
+
     def start_test_send(self) -> None:
         if self.is_busy:
             return
@@ -495,6 +578,10 @@ class TasksMixin:
 
         if not self._confirm_send_time():
             return
+        checked = self._drop_undeliverable(to_send)
+        if checked is None:
+            return
+        to_send = checked
 
         greeting_override = self._selected_greeting_override()
         sig_text = cfg.signature
