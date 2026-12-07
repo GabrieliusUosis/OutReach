@@ -233,7 +233,7 @@ def fill_missing(env_map, keys, store) -> list[str]:
         try:
             secret = store.get(key)
         except KeychainError:
-            continue
+            break  # a broken keychain can be slow to fail: don't wait on it once per password
         if secret:
             env_map[key] = secret
             filled.append(key)

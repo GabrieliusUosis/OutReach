@@ -71,8 +71,10 @@ class FillMissingTests(unittest.TestCase):
     def test_no_keychain_or_a_failing_one(self):
         env = {}
         self.assertEqual(keychain.fill_missing(env, ["GMAIL_APP_PASSWORD"], None), [])
-        self.assertEqual(keychain.fill_missing(env, ["GMAIL_APP_PASSWORD"], FakeKeychain(fail=True)), [])
+        broken = FakeKeychain(fail=True)
+        self.assertEqual(keychain.fill_missing(env, ["GMAIL_APP_PASSWORD", "PROTON_SMTP_PASSWORD"], broken), [])
         self.assertEqual(env, {})
+        self.assertEqual(broken.calls, [("get", "GMAIL_APP_PASSWORD")])  # gives up after the first failure
 
     def test_can_be_turned_off(self):
         with mock.patch.dict(os.environ, {"OUTREACH_KEYCHAIN": "off"}):
