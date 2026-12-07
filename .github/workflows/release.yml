@@ -177,6 +177,8 @@ jobs:
             All files (`.env`, `.outlook_token.json`, `recruiters.csv`, `sent_log.csv`, your CV PDFs) stay **100% locally** on your computer.
 
             ### Highlights
+            - **Stats tab**: reply rate, emails sent per week, and replies by company and by template, all worked out on your computer
+            - **Back Up Data** in one click (passwords left out) and **Check for Updates** in Settings
             - **Notices replies automatically**: checks your inbox read-only (Gmail, Outlook, Proton Mail Bridge), marks people ★ Replied and stops their follow-ups
             - **Application stages**: Interview, Offer, Rejected and No response, with filters and counts
             - **LinkedIn import**: bring in your `Connections.csv` export in one step
