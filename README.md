@@ -96,6 +96,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - **Replies by company** and **by template** (the template of each person's first email), plus a count of contacts at each stage. *Replied* counts anyone who answered: Replied, Interview, Offer or Rejected.
 - **Settings (`General` & `Extras & Support`)**:
   - Isolated per-provider email & password slots (**Gmail**, **Outlook / 365**, **Proton Bridge**, **Proton SMTP**) with domain auto-detection, automatic password re-masking on switch, **Verify Connection**, and a floating **`✓ Settings saved`** toast popup.
+  - Passwords are saved in the **system keychain** (macOS Keychain, Windows Credential Manager or the Linux keyring), not in plain text in `.env` ([details](#where-your-password-is-kept)).
   - **`Extras & Support`** tab with direct contact info, quick guide shortcuts, GitHub links, and secret-free **Copy System Info**.
 - **Keyboard Shortcuts (`Ctrl+/`)**: `Ctrl+1–5` (switch views; `Ctrl+5` is Stats), `Ctrl+S` (save), `Ctrl+F` (search), `Ctrl+N` (add recruiter), `Ctrl+A` (select visible rows), `Ctrl+Z` (undo), `Esc` (clear selection), `F5` (reload CSV).
 
@@ -186,11 +187,11 @@ Everything OutReach knows lives in plain files in one **data folder**. The deskt
 | `OutReach.exe` (Windows) or `OutReach` (Linux) | The folder the app file is in |
 | `OutReach.app` (macOS) | `~/Documents/OutReach` |
 
-**Settings → Extras & Support → Open Data Folder** opens it. **Back Up Data…** saves your contacts, templates, sent log, PDFs and settings into one zip file, along with any of those you use from other folders. Passwords are blanked in the backed-up `.env` and the Outlook sign-in is left out, so a backup is safe to keep in cloud storage. To restore, unzip it into the data folder and enter your password again in Settings.
+**Settings → Extras & Support → Open Data Folder** opens it. **Back Up Data…** saves your contacts, templates, sent log, PDFs and settings into one zip file, along with any of those you use from other folders. Passwords are never in a backup (they're in the keychain, or blanked in the backed-up `.env`) and the Outlook sign-in is left out, so a backup is safe to keep in cloud storage. To restore, unzip it into the data folder. On the same computer your saved password is still in the keychain; on a new one, enter it again in Settings.
 
 | File | Purpose | Private? |
 | --- | --- | --- |
-| `.env` | Settings and email credentials | 🔒 Yes |
+| `.env` | Settings (and email passwords, only where there's no system keychain) | 🔒 Yes |
 | `.outlook_token.json` | Outlook / Microsoft 365 sign-in token | 🔒 Yes |
 | `recruiters.csv` | Your contacts and their send status | 🔒 Yes |
 | `sent_log.csv` | Append-only history of every send attempt | 🔒 Yes |
@@ -198,9 +199,28 @@ Everything OutReach knows lives in plain files in one **data folder**. The deskt
 | `template_pdfs.json` | Per-template CV/PDF choices | 🔒 Yes |
 | `email_template.txt`, `templates/*.txt` | Email templates | Starter copies are public |
 
+### Where your password is kept
+
+Your email password (Gmail App Password, Proton Bridge password or Proton SMTP token) is saved in your computer's own password store, not in `.env`:
+
+| System | Where | To see or remove it |
+| --- | --- | --- |
+| macOS | Your login Keychain | **Keychain Access**, search for `OutReach` |
+| Windows | Credential Manager | **Credential Manager → Windows Credentials**, entries starting `OutReach/` |
+| Linux | The Secret Service (GNOME Keyring, KWallet), through `secret-tool` | **Passwords and Keys** (Seahorse), search for `OutReach` |
+
+- Each one is saved under the service `OutReach` with its `.env` key as the name, e.g. `GMAIL_APP_PASSWORD`.
+- Passwords saved in `.env` by an older version move into the keychain the first time the new version opens, and `.env` keeps a blank.
+- The Settings screen says where your password is saved. If there's no keychain (e.g. Linux without `secret-tool`, install it with `sudo apt install libsecret-tools`) or it refuses, the password stays in `.env` as before, and Settings tells you why.
+- The command line (`send_emails.py`) reads the keychain too when `.env` has no password.
+- To always keep passwords in `.env` instead, set the environment variable `OUTREACH_KEYCHAIN=off`.
+- The Outlook sign-in isn't a password: its token stays in `.outlook_token.json`.
+
 ### `.env` (settings)
 
 One `KEY=value` per line. Blank lines and lines starting with `#` are ignored; values may be wrapped in `'single'` or `"double"` quotes. The app rewrites the whole file when you save Settings.
+
+The desktop app leaves the `*_PASSWORD` keys blank and keeps the passwords in the [system keychain](#where-your-password-is-kept). A password typed into `.env` by hand still works, and the app moves it into the keychain the next time it opens.
 
 | Key | Meaning | Default |
 | --- | --- | --- |

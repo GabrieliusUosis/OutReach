@@ -321,12 +321,14 @@ def sync_env_to_environ(data: dict[str, str]) -> None:
             os.environ.pop(key, None)
 
 
-def write_env_file(env_path: Path, data: dict[str, str]) -> None:
+def write_env_file(env_path: Path, data: dict[str, str], *, passwords_in: str = "") -> None:
+    """Write the app's settings. `passwords_in` names the keychain holding the passwords, noted in the file."""
     provider = core.normalize_provider(data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
 
     lines = [
         f"# Saved by {APP_NAME} desktop app",
         "# Never share or commit this file to GitHub.",
+        *([f"# Email passwords are saved in {passwords_in}, so they're left blank here."] if passwords_in else []),
         "",
         f"EMAIL_PROVIDER={format_env_value(provider)}",
     ]

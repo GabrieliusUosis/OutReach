@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Iterable
 
 import domain_check  # noqa: E402
+import keychain  # noqa: E402
 from mail_providers import (  # noqa: E402
     AUTH_ERRORS,
     DEFAULT_OUTLOOK_CLIENT_ID,
@@ -1601,6 +1602,10 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
     provider = normalize_provider(os.environ.get("EMAIL_PROVIDER", DEFAULT_PROVIDER))
     spec = get_provider_spec(provider)
 
+    # The desktop app keeps passwords in the system keychain and leaves them blank in .env.
+    _, pw_key = get_provider_env_keys(provider)
+    if pw_key is not None and not os.environ.get(pw_key, "").strip() and not os.environ.get("EMAIL_PASSWORD", "").strip():
+        keychain.fill_missing(os.environ, [pw_key], keychain.system_keychain())
     raw_email, raw_pw = extract_provider_credentials(os.environ, provider, active_provider=provider)
     email_password = normalize_password(provider, raw_pw)
 

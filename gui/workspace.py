@@ -9,6 +9,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
+import keychain
 import send_emails as core
 import sequence
 
@@ -16,6 +17,9 @@ from gui.constants import DEFAULT_COLUMNS, GREETING_OPTIONS, TEMPLATES_DIR_NAME
 from gui.dialogs import OutlookSetupGuideDialog, TemplateNameDialog
 from gui.helpers import list_available_templates, normalize_http_url, open_local_file, read_env_dict, sync_env_to_environ, write_env_file
 
+
+# .env keys that hold passwords (Outlook signs in with Microsoft instead).
+PASSWORD_KEYS = tuple(pw for _, pw in core.PROVIDER_ENV_KEYS.values() if pw)
 
 class WorkspaceMixin:
     """Loads and saves settings, the contacts CSV and templates. Mixed into OutreachApp (see app.py)."""
@@ -145,7 +149,7 @@ class WorkspaceMixin:
         else:
             self.lbl_pw.configure(text=spec.password_label)
             self.lbl_pw_help.configure(text=spec.help_link_text)
-            self.lbl_smtp_hint.configure(text=spec.hint)
+            self.lbl_smtp_hint.configure(text=f"{spec.hint} {self._password_storage_note()}")
             if key == "proton_bridge":
                 if not self.bridge_server_row.winfo_manager():
                     self.bridge_server_row.pack(fill="x", pady=(self._s(3), self._s(2)), before=self.lbl_smtp_hint)
@@ -186,16 +190,81 @@ class WorkspaceMixin:
             return False, typed, f"Configure {spec.pill_prefix} & {spec.password_short_label} in Settings"
         return True, typed, ""
 
+    # =========================================================================
+    # PASSWORDS IN THE SYSTEM KEYCHAIN
+    # =========================================================================
+    def _move_passwords_to_keychain(self) -> None:
+        """Passwords still in .env (an older version, or typed in by hand) go to the keychain, and .env keeps blanks."""
+        if self.keychain is None:
+            return
+        provider = core.normalize_provider(self.env_data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
+        moving = {}
+        for pkey in core.PROVIDER_KEYS:
+            _, pw_key = core.get_provider_env_keys(pkey)
+            if pw_key is None:
+                continue
+            _, pw = core.extract_provider_credentials(self.env_data, pkey, active_provider=provider)
+            pw = core.normalize_password(pkey, pw)
+            if pw:
+                moving[pw_key] = pw
+        if not moving:
+            return
+        try:
+            for key, pw in moving.items():
+                self.keychain.set(key, pw)
+        except keychain.KeychainError as exc:
+            self.keychain_problem = str(exc)
+            return
+        data = dict(self.env_data)
+        data.pop("EMAIL_PASSWORD", None)
+        for key in moving:
+            data[key] = ""
+        try:
+            write_env_file(self.env_path, data, passwords_in=self.keychain.name)
+        except OSError:
+            return  # still readable from .env; the keychain copy is used once .env is saved
+        self.env_data = read_env_dict(self.env_path)
+
+    def _store_passwords(self, data: dict[str, str]) -> None:
+        """Save Settings: passwords go to the keychain and are blanked in `data`; a cleared one is removed."""
+        if self.keychain is None:
+            return
+        self.keychain_problem = ""
+        for key in PASSWORD_KEYS:
+            secret = data.get(key, "")
+            try:
+                if secret:
+                    self.keychain.set(key, secret)
+                    data[key] = ""
+                else:
+                    self.keychain.delete(key)
+            except keychain.KeychainError as exc:
+                self.keychain_problem = str(exc)  # this one stays in .env
+
+    def _keychain_in_use(self) -> str:
+        """The keychain's name when it holds the passwords (for the note in .env), else ""."""
+        return self.keychain.name if self.keychain is not None and not self.keychain_problem else ""
+
+    def _password_storage_note(self) -> str:
+        if self.keychain is None:
+            return "Saved in the .env file in your data folder."
+        if self.keychain_problem:
+            return f"Saved in .env: {self.keychain.name} couldn't be used ({self.keychain_problem})."
+        return f"Saved in {self.keychain.name}, not in .env."
+
     def load_settings(self) -> None:
         self.env_data = read_env_dict(self.env_path)
+        self._move_passwords_to_keychain()
         provider = core.normalize_provider(self.env_data.get("EMAIL_PROVIDER", core.DEFAULT_PROVIDER))
         self.var_provider.set(provider)
+        with_passwords = dict(self.env_data)
+        keychain.fill_missing(with_passwords, PASSWORD_KEYS, self.keychain)
 
         # Populate isolated per-provider email/password slots (never bleed across providers)
         outlook_cid = self.env_data.get("OUTLOOK_CLIENT_ID", "").strip() or core.DEFAULT_OUTLOOK_CLIENT_ID
         self._provider_creds = {}
         for pkey in core.PROVIDER_KEYS:
-            pe, pp = core.extract_provider_credentials(self.env_data, pkey, active_provider=provider)
+            pe, pp = core.extract_provider_credentials(with_passwords, pkey, active_provider=provider)
             if pkey == "outlook" and not pe:
                 st = core.get_outlook_token_status(self.outlook_token_path, outlook_cid)
                 pe = st["email"]
@@ -430,8 +499,10 @@ class WorkspaceMixin:
             data["OUTLOOK_CLIENT_ID"] = cfg.outlook_client_id
             data["OUTLOOK_TENANT"] = cfg.effective_outlook_tenant
 
+        self._store_passwords(data)
+        stored = bool(self._keychain_in_use())
         try:
-            write_env_file(self.env_path, data)
+            write_env_file(self.env_path, data, passwords_in=self._keychain_in_use())
         except OSError as exc:
             messagebox.showerror("Save Failed", f"Could not write {self.env_path}:\n{exc}", parent=self.root)
             return False
@@ -452,8 +523,11 @@ class WorkspaceMixin:
         self.refresh_all_indicators()
         self.update_live_preview()
         self._set_status(f"Saved settings to {self.env_path.name}", self.theme["success"])
-        if show_toast:
-            self._show_toast("✓ Settings saved", subtitle=f"Updated {self.env_path.name} locally.")
+        if show_toast and self.keychain is not None and self.keychain_problem:
+            self._show_toast("✓ Settings saved", subtitle=f"Password kept in {self.env_path.name}: {self.keychain.name} couldn't be used.", kind="warn")
+        elif show_toast:
+            where = f" · password in {self.keychain.name}" if stored and cfg.provider_key != "outlook" else ""
+            self._show_toast("✓ Settings saved", subtitle=f"Updated {self.env_path.name} locally{where}.")
         return True
 
     def _toggle_password_visibility(self) -> None:

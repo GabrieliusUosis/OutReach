@@ -17,6 +17,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+import keychain
 import send_emails as core
 import sequence
 from welcome_wizard import APP_NAME, WelcomeOverlay, load_brand_logo
@@ -269,6 +270,8 @@ class OutreachApp(
         self.preview_indices: list[int] = []
         self._rebuilding_ui = False
 
+        self.keychain = keychain.system_keychain()  # None: passwords stay in .env
+        self.keychain_problem = ""
         self._configure_ttk_styles()
         self._build_layout()
         self._center_window()
@@ -502,7 +505,7 @@ class OutreachApp(
                 merged[key] = wiz_data.get(key, "")
 
         try:
-            write_env_file(self.env_path, merged)
+            write_env_file(self.env_path, merged)  # a password typed here moves to the keychain in load_settings below
             sync_env_to_environ(read_env_dict(self.env_path))
         except OSError as exc:
             messagebox.showwarning("Could Not Save .env", f"Setup finished, but saving .env failed:\n{exc}", parent=self.root)
@@ -1057,7 +1060,7 @@ class OutreachApp(
         footer = tk.Frame(nav_inner, bg=t["surface_alt"], padx=self._s(10), pady=self._s(10), highlightbackground=t["border"], highlightthickness=1)
         footer.pack(side="bottom", fill="x")
         tk.Label(footer, text="100% Local App", bg=t["surface_alt"], fg=t["text"], font=(self.ui_font, 8, "bold"), anchor="w").pack(fill="x")
-        tk.Label(footer, text="Credentials stay in your\nlocal .env file only.", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w", justify="left").pack(fill="x", pady=(2, self._s(6)))
+        tk.Label(footer, text="Credentials stay on\nthis computer only.", bg=t["surface_alt"], fg=t["text_muted"], font=(self.ui_font, 8), anchor="w", justify="left").pack(fill="x", pady=(2, self._s(6)))
         btn_guide = FlatButton(
             footer,
             "Welcome Guide",
