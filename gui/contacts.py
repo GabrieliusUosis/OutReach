@@ -5,6 +5,7 @@ from __future__ import annotations
 from tkinter import messagebox
 
 from gui.dialogs import BulkImportDialog, RecruiterDialog
+from gui.helpers import person_key
 
 
 class ContactsMixin:
@@ -105,6 +106,10 @@ class ContactsMixin:
         if self.is_busy:
             return
         existing = {r[self.csv_col_map["email"]].strip().lower() for r in self.csv_rows if r.get(self.csv_col_map["email"])}
+        people = {
+            person_key(r.get(self.csv_col_map["name"]) or "", r.get(self.csv_col_map["company"]) or "")
+            for r in self.csv_rows
+        }
         dlg = BulkImportDialog(
             self.root,
             self.ui_font,
@@ -112,6 +117,7 @@ class ContactsMixin:
             self.theme,
             self.dpi_scale,
             existing_emails=existing,
+            existing_people=people,
             initial_dir=self.csv_path.parent,
         )
         self.root.wait_window(dlg)

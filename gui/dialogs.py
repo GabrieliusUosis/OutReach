@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 import send_emails as core
 
-from gui.helpers import normalize_http_url, parse_bulk_rows, parse_merge_csv, slugify_template_name
+from gui.helpers import filter_new_contacts, normalize_http_url, parse_bulk_rows, parse_merge_csv, slugify_template_name
 from gui.theme import apply_windows_titlebar_style
 from gui.widgets import Card, FlatButton, center_dialog
 
@@ -252,10 +252,13 @@ class BulkImportDialog(tk.Toplevel):
         scale: float,
         existing_emails: set[str],
         initial_dir: Path,
+        existing_people: set[tuple[str, str]] | None = None,
     ) -> None:
         super().__init__(parent)
         self.theme = theme
         self.existing_emails = {e.lower() for e in existing_emails if e}
+        # (name, company) pairs, used to spot repeats among contacts with no email yet.
+        self.existing_people = set(existing_people or ())
         self.initial_dir = initial_dir
         self.result: list[dict[str, str]] | None = None
         self._pending_new: list[dict[str, str]] = []
@@ -277,7 +280,7 @@ class BulkImportDialog(tk.Toplevel):
         tk.Label(box, text="Import or Paste Recruiters", bg=theme["surface"], fg=theme["text"], font=(ui_font, 13, "bold"), anchor="w").pack(fill="x")
         tk.Label(
             box,
-            text="Duplicate email addresses already in your list (or repeated inside the import) are automatically skipped.",
+            text="People already in your list (or repeated inside the import) are skipped. LinkedIn's Connections.csv export works too.",
             bg=theme["surface"],
             fg=theme["text_muted"],
             font=(ui_font, 8),
@@ -412,16 +415,7 @@ class BulkImportDialog(tk.Toplevel):
         else:
             recs, invalid = self._file_records, self._file_invalid
 
-        seen = set(self.existing_emails)
-        new_items: list[dict[str, str]] = []
-        dups = 0
-        for r in recs:
-            em = r["email"].lower()
-            if em in seen:
-                dups += 1
-                continue
-            seen.add(em)
-            new_items.append(r)
+        new_items, dups, no_email = filter_new_contacts(recs, self.existing_emails, self.existing_people)
 
         self._pending_new = new_items
         if self._mode == "csv":
@@ -429,7 +423,8 @@ class BulkImportDialog(tk.Toplevel):
             self.csv_preview.delete("1.0", "end")
             for i, r in enumerate(new_items[:100], start=1):
                 role_part = f" ({r['role']})" if r["role"] else ""
-                self.csv_preview.insert("end", f"{i:>3}. {r['name']} <{r['email']}> — {r['company']}{role_part}\n")
+                email_part = f"<{r['email']}>" if r["email"] else "(no email yet)"
+                self.csv_preview.insert("end", f"{i:>3}. {r['name']} {email_part} — {r['company']}{role_part}\n")
             if len(new_items) > 100:
                 self.csv_preview.insert("end", f"\n... and {len(new_items) - 100} more new row(s).\n")
             elif not new_items and (dups or invalid):
@@ -440,8 +435,9 @@ class BulkImportDialog(tk.Toplevel):
             self.summary_lbl.configure(text="Paste rows above or choose a CSV file to preview.", fg=self.theme["text_muted"])
         else:
             color = self.theme["success"] if new_items else self.theme["warn"]
+            no_email_part = f" ({no_email} without email)" if no_email else ""
             self.summary_lbl.configure(
-                text=f"{len(new_items)} new to add  ·  {dups} duplicate(s) skipped  ·  {invalid} incomplete/invalid skipped",
+                text=f"{len(new_items)} new to add{no_email_part}  ·  {dups} duplicate(s) skipped  ·  {invalid} incomplete/invalid skipped",
                 fg=color,
             )
 
