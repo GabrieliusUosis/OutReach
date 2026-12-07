@@ -285,22 +285,25 @@ class DesktopAppSmokeTest(unittest.TestCase):
         weekday = dt.datetime(2026, 12, 8, 10, 0)
         self.addCleanup(app.var_warn_off_hours.set, True)
 
-        with mock.patch("gui.tasks.messagebox") as box:
-            self.assertTrue(app._confirm_send_time(weekday))
-            box.askyesno.assert_not_called()
+        with mock.patch.object(app, "_ask_choice") as ask:
+            self.assertEqual(app._confirm_send_time(weekday), "send")
+            ask.assert_not_called()
 
-            box.askyesno.return_value = False
-            self.assertFalse(app._confirm_send_time(saturday))
-            self.assertIn("weekend", box.askyesno.call_args.args[1])
-            self.assertEqual(box.askyesno.call_args.kwargs["default"], "no")
+            ask.return_value = "schedule"
+            self.assertEqual(app._confirm_send_time(saturday), "schedule")
+            title, heading, message, choices = ask.call_args.args
+            self.assertIn("weekend", message)
+            self.assertEqual(choices[0], ("schedule", "Schedule for Mon 09:00", "primary"))  # the default
 
-            box.askyesno.return_value = True
-            self.assertTrue(app._confirm_send_time(saturday))  # send anyway
+            ask.return_value = "send"
+            self.assertEqual(app._confirm_send_time(saturday), "send")  # send anyway
+            ask.return_value = None  # closed the question
+            self.assertEqual(app._confirm_send_time(saturday), "cancel")
 
-            box.askyesno.reset_mock()
+            ask.reset_mock()
             app.var_warn_off_hours.set(False)
-            self.assertTrue(app._confirm_send_time(saturday))
-            box.askyesno.assert_not_called()
+            self.assertEqual(app._confirm_send_time(saturday), "send")
+            ask.assert_not_called()
 
     def test_stats_screen(self):
         app = self.app
@@ -412,6 +415,149 @@ class DesktopAppSmokeTest(unittest.TestCase):
         with mock.patch("gui.tasks.domain_check.find_undeliverable") as lookup:
             self.assertEqual(app._drop_undeliverable(recs), recs)
             lookup.assert_not_called()
+
+    def _pump(self, until=lambda: False, timeout=5.0):
+        end = time.time() + timeout
+        while not until() and time.time() < end:
+            self.root.update()
+            time.sleep(0.02)
+
+    def test_schedule_dialog(self):
+        from gui.dialogs import ScheduleDialog
+
+        app = self.app
+        friday_night = dt.datetime(2026, 12, 11, 22, 0)
+        dlg = ScheduleDialog(self.root, app.ui_font, app.theme, 1.0, count=3, min_gap_seconds=30, now=friday_night)
+        self.root.update()
+        self.assertEqual(dlg._selection(), (dt.datetime(2026, 12, 14, 9, 0), None))  # suggested: Monday morning
+        self.assertIn("Mon 14 Dec at 09:00", dlg.when_lbl.cget("text"))
+
+        dlg.var_choice.set("custom")
+        dlg.var_date.set("Tomorrow")
+        dlg.var_time.set("10:30")
+        self.assertEqual(dlg._selection(), (dt.datetime(2026, 12, 12, 10, 30), None))
+        self.assertIn("outside working hours", dlg.note_lbl.cget("text"))  # a Saturday
+
+        dlg.var_time.set("25:00")
+        self.assertFalse(dlg.btn_ok._enabled)
+        self.assertIn("Enter a time", dlg.when_lbl.cget("text"))
+        dlg.var_time.set("10:30")
+        dlg.var_spread.set(True)
+        dlg.var_spread_until.set("10:31")  # 3 emails 30s apart don't fit in a minute
+        self.assertFalse(dlg.btn_ok._enabled)
+        dlg.var_spread_until.set("15:00")
+        self.assertTrue(dlg.btn_ok._enabled)
+        self.assertIn("one by one", dlg.when_lbl.cget("text"))
+        dlg._ok()
+        self.assertEqual(dlg.result, (dt.datetime(2026, 12, 12, 10, 30), dt.datetime(2026, 12, 12, 15, 0)))
+
+        one = ScheduleDialog(
+            self.root, app.ui_font, app.theme, 1.0, count=1, now=friday_night, initial_start=dt.datetime(2026, 12, 15, 8, 15)
+        )
+        self.root.update()
+        self.assertEqual(one._selection(), (dt.datetime(2026, 12, 15, 8, 15), None))  # pre-filled
+        self.assertIn("disabled", one.chk_spread.state())  # nothing to spread
+        one.destroy()
+
+    def test_scheduled_send(self):
+        import schedule
+        import send_emails as core
+        from gui.scheduler import BatchEntry
+
+        app = self.app
+        self.addCleanup(self._restore_snapshot, app._snapshot_csv())
+        self.addCleanup(lambda: app.log_path.unlink(missing_ok=True))
+        self.addCleanup(app._end_schedule)
+        cfg = app._current_config(use_send_delays=True)
+        cfg.min_delay = cfg.max_delay = 0
+        c = app.csv_col_map
+        entries = []
+        for i, row in enumerate(app.csv_rows[:2]):
+            rec = core.RecruiterRow(i, i + 2, row[c["name"]], row[c["email"]], row[c["company"]], "Internships", "", "")
+            entries.append(BatchEntry(rec, f"Hello {rec.name}", "Body", (None, None, "None"), "Default"))
+        first, second = (e.rec.email for e in entries)
+        now = dt.datetime.now().replace(microsecond=0)
+        plan = schedule.SchedulePlan(
+            emails=[first, second], times=[now + dt.timedelta(hours=1), now + dt.timedelta(hours=2)],
+            created=now - dt.timedelta(minutes=1), spread=True, template="Default",
+        )
+        app._start_schedule(plan, cfg, entries, "Default")
+        self.root.update()
+        self.assertTrue(app.schedule_path.is_file())
+        self.assertTrue(app.send_schedule_banner.winfo_manager())
+        self.assertIn("2 emails spread from tomorrow" if now.hour >= 23 else "2 emails spread from today", app.send_schedule_lbl.cget("text"))
+        with mock.patch("gui.scheduler.messagebox") as box:
+            self.assertTrue(app._schedule_blocks_new_send())  # only one scheduled batch at a time
+            box.showinfo.assert_called_once()
+
+        sent = []
+
+        class FakeSender:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def send(self, msg):
+                sent.append(msg["To"])
+
+        with mock.patch("gui.tasks.core.create_sender", lambda cfg: FakeSender()), mock.patch("gui.scheduler.messagebox") as box:
+            plan.times[0] = dt.datetime.now() - dt.timedelta(seconds=5)  # the first email is due
+            app._schedule_tick()
+            self._pump(until=lambda: not app.is_busy)
+            self.assertEqual(sent, [first])
+            self.assertEqual(core.normalize_status(app.csv_rows[0][c["status"]]), "sent")
+            self.assertEqual([e for e, _ in plan.remaining()], [second])
+            self.assertIsNotNone(app._scheduled)  # still waiting for the second
+            self.assertIn("1 of 2 done", app.send_schedule_lbl.cget("text"))
+
+            app.csv_rows[1][c["status"]] = "replied"  # they replied in the meantime
+            plan.times[1] = dt.datetime.now() - dt.timedelta(seconds=1)
+            app._schedule_tick()
+            self._pump(until=lambda: app._scheduled is None)
+            self.assertEqual(sent, [first])  # not emailed after replying
+            self.assertIsNone(app._scheduled)
+            self.assertFalse(app.schedule_path.exists())
+            self.assertFalse(app.send_schedule_banner.winfo_manager())
+            message = box.showinfo.call_args.args[1]
+            self.assertIn("1 sent", message)
+            self.assertIn(f"{second}>: marked 'replied' since you scheduled it", message)
+
+    def test_schedule_restore_after_restart(self):
+        import schedule
+
+        app = self.app
+        self.addCleanup(self._restore_snapshot, app._snapshot_csv())
+        self.addCleanup(lambda: schedule.clear_plan(app.schedule_path))
+        email = app.csv_rows[0][app.csv_col_map["email"]]
+        future = (dt.datetime.now() + dt.timedelta(days=1)).replace(second=0, microsecond=0)
+        plan = schedule.SchedulePlan(emails=[email, "gone@nowhere.com"], times=[future, future], created=dt.datetime.now())
+
+        schedule.save_plan(app.schedule_path, plan)
+        with mock.patch.object(app, "_ask_choice", return_value=None) as ask:
+            app._offer_schedule_restore()
+        self.assertIn("paused", ask.call_args.args[1])
+        self.assertTrue(app.schedule_path.exists())  # closing the question keeps it for next time
+
+        with mock.patch.object(app, "_ask_choice", return_value="again"), mock.patch.object(app, "start_live_send") as start:
+            app._offer_schedule_restore()
+            self._pump(until=lambda: start.called, timeout=1)
+        self.assertEqual(app.selected_send_indices, {0})
+        self.assertEqual(app.var_send_scope.get(), "selected")
+        self.assertTrue(start.call_args.kwargs["schedule_mode"])
+        self.assertEqual(start.call_args.kwargs["preset"].start, future)
+        self.assertFalse(app.schedule_path.exists())  # a new one is saved if they schedule again
+
+        past = schedule.SchedulePlan(emails=[email], times=[dt.datetime.now() - dt.timedelta(hours=2)], created=dt.datetime.now())
+        schedule.save_plan(app.schedule_path, past)
+        with mock.patch.object(app, "_ask_choice", return_value="discard") as ask, mock.patch.object(app, "start_live_send") as start:
+            app._offer_schedule_restore()
+            self.root.update()
+        self.assertIn("weren't sent", ask.call_args.args[1])
+        self.assertEqual(ask.call_args.args[3][0][0], "send")  # the default is to review and send now
+        start.assert_not_called()
+        self.assertFalse(app.schedule_path.exists())
 
     def _restore_snapshot(self, snap):
         app = self.app

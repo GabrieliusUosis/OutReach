@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import csv
+import datetime as dt
 import webbrowser
 from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import email_guess
+import schedule
 import send_emails as core
 
 from gui.helpers import filter_new_contacts, normalize_http_url, parse_bulk_rows, parse_merge_csv, slugify_template_name
@@ -375,6 +377,224 @@ class EmailGuessDialog(tk.Toplevel):
         self.destroy()
 
 
+class ChoiceDialog(tk.Toplevel):
+    """A small themed question with labelled buttons. `result` is the chosen key, or None if closed."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        ui_font: str,
+        theme: dict,
+        scale: float,
+        *,
+        title: str,
+        heading: str,
+        message: str,
+        choices: list[tuple[str, str, str]],  # (key, label, variant), the first is the default
+    ) -> None:
+        super().__init__(parent)
+        s = lambda px: max(1, int(round(px * scale)))
+        self.result: str | None = None
+        self.title(title)
+        self.configure(bg=theme["surface"])
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        apply_windows_titlebar_style(self, theme)
+
+        box = tk.Frame(self, bg=theme["surface"], padx=s(22), pady=s(16))
+        box.pack(fill="both", expand=True)
+        tk.Label(box, text=heading, bg=theme["surface"], fg=theme["text"], font=(ui_font, 12, "bold"), anchor="w").pack(fill="x")
+        tk.Label(
+            box, text=message, bg=theme["surface"], fg=theme["text_secondary"], font=(ui_font, 9), anchor="w", justify="left", wraplength=s(420)
+        ).pack(fill="x", pady=(s(6), s(14)))
+        btns = tk.Frame(box, bg=theme["surface"])
+        btns.pack(fill="x")
+        self.buttons: dict[str, FlatButton] = {}
+        for key, label, variant in choices:
+            btn = FlatButton(btns, label, lambda k=key: self._choose(k), theme, variant=variant, font_spec=(ui_font, 9, "bold" if variant == "primary" else "normal"), padx=s(12), pady=s(5))
+            btn.pack(side="right", padx=(s(8), 0))
+            self.buttons[key] = btn
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Return>", lambda _e: self._choose(choices[0][0]))
+        center_dialog(self, parent)
+
+    def _choose(self, key: str) -> None:
+        self.result = key
+        self.destroy()
+
+
+class ScheduleDialog(tk.Toplevel):
+    """Pick when a batch goes out, and optionally spread it across a time window.
+    `result` is (start, spread_until or None), or None if cancelled."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        ui_font: str,
+        theme: dict,
+        scale: float,
+        *,
+        count: int,
+        min_gap_seconds: float = 0.0,
+        now: dt.datetime | None = None,
+        initial_start: dt.datetime | None = None,
+        initial_spread_until: dt.datetime | None = None,
+    ) -> None:
+        super().__init__(parent)
+        s = lambda px: max(1, int(round(px * scale)))
+        self.theme = theme
+        self.count = count
+        self.min_gap = min_gap_seconds
+        self.now = (now or dt.datetime.now()).replace(second=0, microsecond=0)
+        self.result: tuple[dt.datetime, dt.datetime | None] | None = None
+        self.title("Schedule Send")
+        self.configure(bg=theme["surface"])
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        apply_windows_titlebar_style(self, theme)
+
+        box = tk.Frame(self, bg=theme["surface"], padx=s(22), pady=s(16))
+        box.pack(fill="both", expand=True)
+        noun = "this email" if count == 1 else f"these {count} emails"
+        tk.Label(box, text=f"When should {noun} go out?", bg=theme["surface"], fg=theme["text"], font=(ui_font, 12, "bold"), anchor="w").pack(fill="x", pady=(0, s(10)))
+
+        self.quick = schedule.quick_choices(self.now)
+        self.dates = schedule.date_choices(self.now)
+        self.var_choice = tk.StringVar(value="0")
+        for i, (label, _when) in enumerate(self.quick):
+            ttk.Radiobutton(box, text=label, value=str(i), variable=self.var_choice, style="Modern.TRadiobutton").pack(anchor="w", pady=1)
+
+        custom = tk.Frame(box, bg=theme["surface"])
+        custom.pack(fill="x", pady=(1, 0))
+        ttk.Radiobutton(custom, text="On", value="custom", variable=self.var_choice, style="Modern.TRadiobutton").pack(side="left")
+        self.var_date = tk.StringVar(value=self.dates[1][0])
+        self.date_combo = ttk.Combobox(custom, textvariable=self.var_date, values=[d[0] for d in self.dates], state="readonly", width=13, font=(ui_font, 9))
+        self.date_combo.pack(side="left", padx=(s(4), s(6)))
+        tk.Label(custom, text="at", bg=theme["surface"], fg=theme["text_secondary"], font=(ui_font, 9)).pack(side="left")
+        self.var_time = tk.StringVar(value=f"{schedule.GOOD_HOUR:02d}:00")
+        self.time_entry = ttk.Entry(custom, textvariable=self.var_time, width=7, font=(ui_font, 9))
+        self.time_entry.pack(side="left", padx=(s(6), 0), ipady=1)
+        for widget in (self.date_combo, self.time_entry):
+            widget.bind("<FocusIn>", lambda _e: self.var_choice.set("custom"), add="+")
+        self.date_combo.bind("<<ComboboxSelected>>", lambda _e: self.var_choice.set("custom"), add="+")
+
+        tk.Frame(box, bg=theme["border"], height=1).pack(fill="x", pady=s(10))
+        spread_row = tk.Frame(box, bg=theme["surface"])
+        spread_row.pack(fill="x")
+        self.var_spread = tk.BooleanVar(value=initial_spread_until is not None and count > 1)
+        self.chk_spread = ttk.Checkbutton(spread_row, text="Spread them out, finishing by", variable=self.var_spread, style="Modern.TCheckbutton")
+        self.chk_spread.pack(side="left")
+        self.var_spread_until = tk.StringVar(value=f"{schedule.SPREAD_END_HOUR:02d}:00")
+        self.spread_entry = ttk.Entry(spread_row, textvariable=self.var_spread_until, width=7, font=(ui_font, 9))
+        self.spread_entry.pack(side="left", padx=(s(6), 0), ipady=1)
+        self.spread_entry.bind("<FocusIn>", lambda _e: self.var_spread.set(True), add="+")
+        if count < 2:
+            self.chk_spread.state(["disabled"])
+            self.spread_entry.state(["disabled"])
+        tk.Label(
+            box,
+            text="One at a time at uneven intervals, which looks less like a mass mailing. "
+            "Each email is still checked just before it goes.",
+            bg=theme["surface"],
+            fg=theme["text_muted"],
+            font=(ui_font, 8),
+            anchor="w",
+            justify="left",
+            wraplength=s(400),
+        ).pack(fill="x", pady=(2, 0))
+
+        self.when_lbl = tk.Label(box, text="", bg=theme["surface"], fg=theme["text"], font=(ui_font, 9, "bold"), anchor="w", justify="left", wraplength=s(400))
+        self.when_lbl.pack(fill="x", pady=(s(12), 0))
+        self.note_lbl = tk.Label(box, text="", bg=theme["surface"], fg=theme["warn"], font=(ui_font, 8), anchor="w", justify="left", wraplength=s(400))
+        self.note_lbl.pack(fill="x")
+        tk.Label(
+            box,
+            text="OutReach must be open, and your computer awake, at that time. If it's closed, "
+            "OutReach asks what to do the next time you open it.",
+            bg=theme["surface"],
+            fg=theme["text_muted"],
+            font=(ui_font, 8),
+            anchor="w",
+            justify="left",
+            wraplength=s(400),
+        ).pack(fill="x", pady=(s(6), s(12)))
+
+        btns = tk.Frame(box, bg=theme["surface"])
+        btns.pack(fill="x")
+        self.btn_ok = FlatButton(btns, "Continue → Review", self._ok, theme, variant="primary", font_spec=(ui_font, 9, "bold"), padx=s(14), pady=s(5))
+        self.btn_ok.pack(side="right")
+        FlatButton(btns, "Cancel", self.destroy, theme, variant="secondary", font_spec=(ui_font, 9), padx=s(12), pady=s(5)).pack(side="right", padx=(0, s(8)))
+
+        if initial_start is not None:
+            self._preset(initial_start, initial_spread_until)
+        for var in (self.var_choice, self.var_date, self.var_time, self.var_spread, self.var_spread_until):
+            var.trace_add("write", lambda *_: self._refresh())
+        self._refresh()
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Return>", lambda _e: self._ok())
+        center_dialog(self, parent)
+
+    def _preset(self, start: dt.datetime, spread_until: dt.datetime | None) -> None:
+        for i, (_label, when) in enumerate(self.quick):
+            if when == start:
+                self.var_choice.set(str(i))
+                break
+        else:
+            day_labels = {d: label for label, d in self.dates}
+            if start.date() in day_labels:
+                self.var_choice.set("custom")
+                self.var_date.set(day_labels[start.date()])
+                self.var_time.set(start.strftime("%H:%M"))
+        if spread_until is not None and self.count > 1:
+            self.var_spread.set(True)
+            self.var_spread_until.set(spread_until.strftime("%H:%M"))
+
+    def _selection(self) -> tuple[dt.datetime, dt.datetime | None]:
+        """The chosen (start, spread_until). ValueError with a message the user can act on."""
+        choice = self.var_choice.get()
+        if choice == "custom":
+            day = dict((label, d) for label, d in self.dates)[self.var_date.get()]
+            start = dt.datetime.combine(day, schedule.parse_clock(self.var_time.get()))
+        else:
+            start = self.quick[int(choice)][1]
+        schedule.check_start(start, self.now)
+        if not (self.var_spread.get() and self.count > 1):
+            return start, None
+        until = dt.datetime.combine(start.date(), schedule.parse_clock(self.var_spread_until.get()))
+        if until <= start:
+            raise ValueError(f"Finish time must be after the start ({start:%H:%M}).")
+        schedule.spread_times(start, until, self.count, min_gap_seconds=self.min_gap)  # raises if they don't fit
+        return start, until
+
+    def _refresh(self) -> None:
+        try:
+            start, until = self._selection()
+        except (ValueError, KeyError) as exc:
+            self.when_lbl.configure(text=str(exc) if isinstance(exc, ValueError) else "Pick a date.", fg=self.theme["danger"])
+            self.note_lbl.configure(text="")
+            self.btn_ok.set_enabled(False)
+            return
+        when = schedule.describe(start, self.now)
+        if until is None:
+            text = f"Sends {'it' if self.count == 1 else 'all ' + str(self.count)} {when}."
+        else:
+            text = f"Sends {self.count} emails one by one, {when} until about {until:%H:%M}."
+        self.when_lbl.configure(text=text[0].upper() + text[1:], fg=self.theme["text"])
+        off = start.weekday() >= 5 or not (core.WORK_DAY_START_HOUR <= start.hour < core.WORK_DAY_END_HOUR)
+        self.note_lbl.configure(text="That's outside working hours, when emails are more likely to be skimmed past." if off else "")
+        self.btn_ok.set_enabled(True)
+
+    def _ok(self) -> None:
+        try:
+            self.result = self._selection()
+        except (ValueError, KeyError):
+            self._refresh()
+            return
+        self.destroy()
+
+
 class BulkImportDialog(tk.Toplevel):
     """Bulk-paste rows (from Sheets/Excel/CSV) or merge another CSV file, skipping duplicates."""
 
@@ -608,9 +828,11 @@ class ConfirmSendDialog(tk.Toplevel):
         item_templates: list[str] | None = None,
         item_attachments: list[str] | None = None,
         safety_warnings: list[str] | None = None,
+        schedule_text: str | None = None,
     ) -> None:
         super().__init__(parent)
         self.theme = theme
+        self.schedule_text = schedule_text
         self.reroll_fn = reroll_fn
         self.rendered_items = list(rendered_items)
         self.followup_emails = followup_emails or set()
@@ -622,7 +844,7 @@ class ConfirmSendDialog(tk.Toplevel):
         self._selected_idx = 0
 
         s = lambda px: max(1, int(round(px * scale)))
-        self.title("Review & Confirm Live Send")
+        self.title("Review & Confirm Scheduled Send" if schedule_text else "Review & Confirm Live Send")
         self.geometry(f"{s(900)}x{s(590)}")
         self.minsize(s(740), s(480))
         self.configure(bg=theme["surface"])
@@ -775,20 +997,27 @@ class ConfirmSendDialog(tk.Toplevel):
         # Step 1 footer buttons
         self.stage1_bar = tk.Frame(box, bg=theme["surface"])
         self.stage1_bar.pack(fill="x")
-        FlatButton(self.stage1_bar, f"Continue → Send {count} Email(s)", self._arm_confirm, theme, variant="primary", font_spec=(ui_font, 9, "bold"), padx=s(16), pady=s(6)).pack(side="right")
+        go_text = f"Continue → Schedule {count} Email(s)" if schedule_text else f"Continue → Send {count} Email(s)"
+        FlatButton(self.stage1_bar, go_text, self._arm_confirm, theme, variant="primary", font_spec=(ui_font, 9, "bold"), padx=s(16), pady=s(6)).pack(side="right")
         FlatButton(self.stage1_bar, "Cancel", self.destroy, theme, variant="secondary", font_spec=(ui_font, 9), padx=s(12), pady=s(6)).pack(side="right", padx=(0, s(8)))
 
         # Step 2 explicit "Are you sure?" confirmation bar (hidden until Continue clicked)
         self.stage2_bar = tk.Frame(box, bg=theme["warn_bg"], padx=s(12), pady=s(9), highlightbackground=theme["warn_border"], highlightthickness=1)
         tk.Label(
             self.stage2_bar,
-            text=f"Are you sure? This will permanently send {count} real email(s) and cannot be undone.",
+            text=(
+                f"Are you sure? This will send {count} real email(s) {schedule_text}, if OutReach is open then."
+                if schedule_text
+                else f"Are you sure? This will permanently send {count} real email(s) and cannot be undone."
+            ),
+            wraplength=s(520),
+            justify="left",
             bg=theme["warn_bg"],
             fg=theme["warn"],
             font=(ui_font, 9, "bold"),
             anchor="w",
         ).pack(side="left", fill="x", expand=True)
-        FlatButton(self.stage2_bar, "Yes, I'm Sure — Send Now", self._confirm, theme, variant="primary", font_spec=(ui_font, 9, "bold"), padx=s(14), pady=s(6)).pack(side="right", padx=(s(8), 0))
+        FlatButton(self.stage2_bar, "Yes — Schedule" if schedule_text else "Yes, I'm Sure — Send Now", self._confirm, theme, variant="primary", font_spec=(ui_font, 9, "bold"), padx=s(14), pady=s(6)).pack(side="right", padx=(s(8), 0))
         FlatButton(self.stage2_bar, "← Go Back", self._disarm_confirm, theme, variant="secondary", font_spec=(ui_font, 9), padx=s(10), pady=s(6)).pack(side="right")
 
         if self.rendered_items:

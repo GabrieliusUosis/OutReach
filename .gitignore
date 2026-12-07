@@ -4,6 +4,7 @@
 template_pdfs.json
 recruiters.csv
 sent_log.csv
+scheduled_send.json
 *.tmp
 
 # Personal resume PDFs

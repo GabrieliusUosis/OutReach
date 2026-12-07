@@ -48,6 +48,7 @@ from gui.replies import RepliesMixin
 from gui.updates import UpdatesMixin
 from gui.data_tools import DataToolsMixin
 from gui.view_stats import StatsViewMixin
+from gui.scheduler import SchedulerMixin
 
 # Enable crisp high-DPI rendering on Windows before creating Tk root.
 if sys.platform == "win32":
@@ -74,6 +75,7 @@ class OutreachApp(
     UpdatesMixin,
     DataToolsMixin,
     StatsViewMixin,
+    SchedulerMixin,
 ):
     """The main window. Each screen and area of logic lives in its own mixin under gui/."""
 
@@ -317,6 +319,7 @@ class OutreachApp(
         elif not skip_welcome:
             self.root.after(2500, self._auto_check_replies_on_start)
             self.root.after(4000, self._auto_check_for_updates)
+            self.root.after(1200, self._offer_schedule_restore)
 
     def _tip(self, widget: tk.Misc, text: str) -> ToolTip:
         target = widget.button if isinstance(widget, FlatButton) else widget
@@ -583,7 +586,7 @@ class OutreachApp(
         return max(1, int(round(px * self.dpi_scale)))
 
     def _cancel_timers(self) -> None:
-        for attr in ("_poll_after_id", "_greeting_after_id", "_toast_after_id"):
+        for attr in ("_poll_after_id", "_greeting_after_id", "_toast_after_id", "_schedule_after_id"):
             aid = getattr(self, attr, None)
             if aid is not None:
                 try:
@@ -768,6 +771,7 @@ class OutreachApp(
             self._update_settings_limit_hint()
             self.refresh_all_indicators()
             self._update_unsaved_banner()
+            self._refresh_schedule_banner()
             self._refresh_undo_button()
 
             for iid in saved_tree_sel:
