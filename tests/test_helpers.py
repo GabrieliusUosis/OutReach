@@ -176,6 +176,13 @@ class FilterNewContactsTests(unittest.TestCase):
         self.assertEqual((new, dups), ([], 2))
 
 
+class DataFolderTests(unittest.TestCase):
+    def test_running_from_source_uses_the_project_folder(self):
+        base = helpers.get_default_base_dir()
+        self.assertTrue((base / "app.py").is_file(), base)
+        self.assertTrue((base / "send_emails.py").is_file(), base)
+
+
 class UrlTests(unittest.TestCase):
     def test_adds_https_and_rejects_other_schemes(self):
         self.assertEqual(helpers.normalize_http_url("github.com/sam"), "https://github.com/sam")

@@ -374,7 +374,7 @@ def is_founder_or_eng_title(title: str) -> bool:
 
 
 def get_default_base_dir() -> Path:
-    """Return writable workspace folder (next to OutReach.exe when frozen, else script dir).
+    """Return writable workspace folder (next to OutReach.exe when frozen, else the project folder).
 
     A macOS .app bundle is read-only once signed (and may run from a translocated
     or disk-image path), so the packaged Mac app keeps its files in ~/Documents/OutReach.
@@ -385,7 +385,8 @@ def get_default_base_dir() -> Path:
             mac_dir.mkdir(parents=True, exist_ok=True)
             return mac_dir
         return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent
+    # Running from source: the project folder (where app.py is), not this gui/ package.
+    return Path(__file__).resolve().parent.parent
 
 
 def seed_bundled_starter_files(base_dir: Path) -> None:
