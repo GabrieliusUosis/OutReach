@@ -279,6 +279,29 @@ class DesktopAppSmokeTest(unittest.TestCase):
             app.back_up_data()
         create.assert_not_called()
 
+    def test_send_time_warning(self):
+        app = self.app
+        saturday = dt.datetime(2026, 12, 12, 11, 0)
+        weekday = dt.datetime(2026, 12, 8, 10, 0)
+        self.addCleanup(app.var_warn_off_hours.set, True)
+
+        with mock.patch("gui.tasks.messagebox") as box:
+            self.assertTrue(app._confirm_send_time(weekday))
+            box.askyesno.assert_not_called()
+
+            box.askyesno.return_value = False
+            self.assertFalse(app._confirm_send_time(saturday))
+            self.assertIn("weekend", box.askyesno.call_args.args[1])
+            self.assertEqual(box.askyesno.call_args.kwargs["default"], "no")
+
+            box.askyesno.return_value = True
+            self.assertTrue(app._confirm_send_time(saturday))  # send anyway
+
+            box.askyesno.reset_mock()
+            app.var_warn_off_hours.set(False)
+            self.assertTrue(app._confirm_send_time(saturday))
+            box.askyesno.assert_not_called()
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap

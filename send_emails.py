@@ -386,6 +386,61 @@ def resolve_path(raw: str, base_dir: Path) -> Path:
     return path
 
 
+# Outside these hours (local time), or at the weekend, a live send gets a warning first.
+WORK_DAY_START_HOUR = 7
+WORK_DAY_END_HOUR = 21
+GOOD_SEND_HOUR = 9
+
+
+def env_flag(name: str, default: bool = True) -> bool:
+    raw = os.environ.get(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw not in ("false", "0", "no", "off")
+
+
+def _clock(when: dt.datetime) -> str:
+    """9:00am / 10:42pm, the same on every OS."""
+    hour = when.hour % 12 or 12
+    return f"{hour}:{when.minute:02d}{'am' if when.hour < 12 else 'pm'}"
+
+
+def next_good_send_time(now: dt.datetime) -> dt.datetime:
+    """The next weekday at 9am (today if it's a weekday before 9am)."""
+    day = now.date()
+    if now.weekday() < 5 and now.hour < GOOD_SEND_HOUR:
+        return dt.datetime.combine(day, dt.time(GOOD_SEND_HOUR))
+    day += dt.timedelta(days=1)
+    while day.weekday() >= 5:
+        day += dt.timedelta(days=1)
+    return dt.datetime.combine(day, dt.time(GOOD_SEND_HOUR))
+
+
+def describe_send_time(when: dt.datetime, now: dt.datetime) -> str:
+    """"9:00am", "tomorrow at 9:00am" or "Monday at 9:00am"."""
+    days = (when.date() - now.date()).days
+    if days == 0:
+        return f"today at {_clock(when)}"
+    if days == 1:
+        return f"tomorrow at {_clock(when)}"
+    return f"{when:%A} at {_clock(when)}"
+
+
+def send_time_warning(now: dt.datetime | None = None) -> str | None:
+    """Explain why now is a poor time for a live send (late night or weekend), or None if it's fine."""
+    now = now or dt.datetime.now()
+    if now.weekday() >= 5:
+        when = f"It's {now:%A}"
+        why = "emails sent at the weekend tend to sink under Monday's inbox."
+    elif now.hour >= WORK_DAY_END_HOUR or now.hour < WORK_DAY_START_HOUR:
+        when = f"It's {_clock(now)}"
+        why = "emails sent overnight are often buried under the morning's mail."
+    else:
+        return None
+    best = describe_send_time(next_good_send_time(now), now)
+    return f"{when}, and {why} Consider waiting until {best}, when recruiters are more likely to read it."
+
+
 def get_greeting(now: dt.datetime | None = None, override: str | None = None) -> str:
     """Return time-appropriate greeting based on local time."""
     if override:
@@ -1903,6 +1958,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"[WARN] Template contains possible unfilled placeholder(s): {', '.join(ph_live[:4])}")
         if resume_bytes is None and mentions_attachment(subject_template, body_template):
             print("[WARN] Template mentions an attachment, but no PDF will be attached.")
+        time_warning = send_time_warning() if env_flag("WARN_OUTSIDE_WORK_HOURS") else None
+        if time_warning:
+            print(f"[WARN] {time_warning}")
 
         if not args.yes:
             confirm = input(f"\nType 'yes' to send {len(to_send)} email(s): ").strip().lower()
