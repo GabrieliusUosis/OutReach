@@ -1851,8 +1851,16 @@ class OutlookSetupGuideDialog(tk.Toplevel):
 
 
 def get_default_base_dir() -> Path:
-    """Return writable workspace folder (next to OutReach.exe when frozen, else script dir)."""
+    """Return writable workspace folder (next to OutReach.exe when frozen, else script dir).
+
+    A macOS .app bundle is read-only once signed (and may run from a translocated
+    or disk-image path), so the packaged Mac app keeps its files in ~/Documents/OutReach.
+    """
     if getattr(sys, "frozen", False):
+        if sys.platform == "darwin":
+            mac_dir = Path.home() / "Documents" / "OutReach"
+            mac_dir.mkdir(parents=True, exist_ok=True)
+            return mac_dir
         return Path(sys.executable).resolve().parent
     return Path(__file__).resolve().parent
 

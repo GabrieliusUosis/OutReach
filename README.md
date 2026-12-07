@@ -32,11 +32,15 @@ No cloud servers, no subscriptions, no accounts, and no tracking. Your contacts,
 3. Double-click **`OutReach.exe`**. *(If Windows SmartScreen warns that the app is unsigned, click **More info → Run anyway**.)*
 4. On first launch, OutReach creates starter templates and a sample `recruiters.csv` beside the `.exe` and walks you through a friendly **5-step Welcome & Setup Wizard**.
 
+### Option 1b: macOS (Apple Silicon) & Linux Apps
+- **Mac (M1–M4, macOS 11+):** download **`OutReach-macOS.zip`** from the [Latest Release](https://github.com/GabrieliusUosis/OutReach/releases/latest), unzip it and drag **`OutReach.app`** into Applications. On first open, if macOS says it can't verify the developer, click **Done**, then **System Settings → Privacy & Security → Open Anyway**. Your files live in `Documents/OutReach`.
+- **Linux (x86_64, glibc 2.35+):** download **`OutReach-linux-x86_64.tar.gz`**, extract it into its own folder with `tar -xzf OutReach-linux-x86_64.tar.gz`, then run `./OutReach`.
+
 ### Option 2: Run from Source (Python 3.12+)
 Clone or download this repository, then double-click **`launch_app.bat`** (or run `python app.py` in PowerShell). On a fresh clone, `recruiters.csv` is auto-created from `recruiters.example.csv`.
 
 ### Build `OutReach.exe` Yourself
-Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and never bundles `.env`, `.outlook_token.json`, `template_pdfs.json`, `recruiters.csv`, `sent_log.csv`, or `*.pdf`). Output: `dist\OutReach.exe`.
+Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and never bundles `.env`, `.outlook_token.json`, `template_pdfs.json`, `recruiters.csv`, `sent_log.csv`, or `*.pdf`). Output: `dist\OutReach.exe`. On macOS or Linux, run `python3 -m pip install pyinstaller && python3 -m PyInstaller --noconfirm OutReach.spec` to get `dist/OutReach.app` or `dist/OutReach`.
 
 ---
 

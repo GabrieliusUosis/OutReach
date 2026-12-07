@@ -744,7 +744,7 @@
           <span id="themeIcon">☾</span>
           <span id="themeLabel">Evening</span>
         </button>
-        <a class="btn btn-primary btn-sm" href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">
+        <a class="btn btn-primary btn-sm" id="dlNav" href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">
           Download
         </a>
       </div>
@@ -777,9 +777,9 @@
         </p>
 
         <div class="hero-cta">
-          <a class="btn btn-primary" href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">
+          <a class="btn btn-primary" id="dlPrimary" href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-            Download for Windows (.exe)
+            <span id="dlPrimaryLabel">Download for Windows (.exe)</span>
           </a>
           <a class="btn btn-soft" href="https://github.com/GabrieliusUosis/OutReach" target="_blank" rel="noopener">
             Browse Source on GitHub ↗
@@ -789,11 +789,14 @@
         <div class="hero-meta">
           <span>No Python install needed</span>
           <span>·</span>
-          <span>~12 MB · Windows 10 / 11</span>
+          <span>Also for
+            <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach.exe">Windows</a>,
+            <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach-macOS.zip">Mac (Apple Silicon)</a> &amp;
+            <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest/download/OutReach-linux-x86_64.tar.gz">Linux</a></span>
           <span>·</span>
           <span><a href="https://github.com/GabrieliusUosis/OutReach/releases/latest" target="_blank" rel="noopener">Release notes &amp; SHA-256</a></span>
           <span>·</span>
-          <span><a href="#mac-linux">Using Mac or Linux?</a></span>
+          <span><a href="#install-help">Install help</a></span>
         </div>
 
         <!-- Interactive Screenshot Switcher -->
@@ -927,8 +930,8 @@
         <div class="grid-3">
           <div class="card">
             <div class="step-num">1</div>
-            <h3>Download &amp; place in a folder</h3>
-            <p>Download <strong>OutReach.exe</strong> and put it inside its own folder (like <code>Desktop\OutReach</code>) so your templates and contact sheet stay neatly together.</p>
+            <h3>Download for your computer</h3>
+            <p>On <strong>Windows</strong> or <strong>Linux</strong>, put the file in its own folder (like <code>Desktop\OutReach</code>) so your templates and contact sheet stay together. On a <strong>Mac</strong>, unzip it and drag <strong>OutReach.app</strong> into Applications; your files live in <code>Documents/OutReach</code>.</p>
           </div>
           <div class="card">
             <div class="step-num">2</div>
@@ -942,22 +945,29 @@
           </div>
         </div>
 
-        <div class="notice-card">
+        <div class="notice-card" id="install-help">
           <div class="notice-emoji">👋</div>
           <div>
-            <h4>Quick heads-up on Windows' blue popup</h4>
+            <h4>Quick heads-up on the first-launch security popup</h4>
             <p>
-              The first time you open <code>OutReach.exe</code>, Windows SmartScreen may say <em>"Windows protected your PC"</em> — simply because it's a brand-new student-built app without a paid publisher certificate yet.
-              Click <strong>More info → Run anyway</strong> to open it. All source code is 100% public under the MIT License on
-              <a href="https://github.com/GabrieliusUosis/OutReach" target="_blank" rel="noopener">GitHub</a>, and every release is built automatically by GitHub Actions with a
-              <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest" target="_blank" rel="noopener">SHA-256 checksum</a>.
+              OutReach is a brand-new student-built app without a paid publisher certificate yet, so your computer double-checks it the first time:
+            </p>
+            <p style="margin-top: 8px;">
+              <strong>Windows:</strong> if SmartScreen says <em>"Windows protected your PC"</em>, click <strong>More info → Run anyway</strong>.<br>
+              <strong>Mac:</strong> if macOS says it can't verify the developer, click <strong>Done</strong>, then open <strong>System Settings → Privacy &amp; Security</strong> and click <strong>Open Anyway</strong>.<br>
+              <strong>Linux:</strong> extract with <code>tar -xzf OutReach-linux-x86_64.tar.gz</code> and run <code>./OutReach</code>.
+            </p>
+            <p style="margin-top: 8px;">
+              All source code is 100% public under the MIT License on
+              <a href="https://github.com/GabrieliusUosis/OutReach" target="_blank" rel="noopener">GitHub</a>, and every release is built automatically by GitHub Actions with
+              <a href="https://github.com/GabrieliusUosis/OutReach/releases/latest" target="_blank" rel="noopener">SHA-256 checksums</a>.
             </p>
           </div>
         </div>
 
-        <div id="mac-linux" style="margin-top: 14px;">
+        <div id="from-source" style="margin-top: 14px;">
           <details class="faq">
-            <summary>🍎 On Mac or Linux? Run straight from Python (zero installs needed)</summary>
+            <summary>🍎 Intel Mac, or prefer running from source? Run straight from Python</summary>
             <div class="faq-body">
               OutReach uses only Python's built-in standard library (no <code>pip install</code> required). With Python 3.12+ installed, run:
 <pre>git clone https://github.com/GabrieliusUosis/OutReach.git
@@ -1062,6 +1072,29 @@ python3 app.py</pre>
   <div class="toast" id="toast" role="status" aria-live="polite">✓ Copied to clipboard</div>
 
   <script>
+    // Point the main download buttons at the right file for this visitor's computer.
+    (function () {
+      const base = "https://github.com/GabrieliusUosis/OutReach/releases/latest/download/";
+      const ua = navigator.userAgent || "";
+      const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "";
+      let os = "win";
+      if (/iPhone|iPad|iPod|Android/i.test(ua)) os = "win";
+      else if (/Mac/i.test(plat) || /Macintosh/i.test(ua)) os = "mac";
+      else if (/Linux/i.test(plat) || /Linux|X11/i.test(ua)) os = "linux";
+      const builds = {
+        win: ["OutReach.exe", "Download for Windows (.exe)"],
+        mac: ["OutReach-macOS.zip", "Download for Mac (Apple Silicon)"],
+        linux: ["OutReach-linux-x86_64.tar.gz", "Download for Linux (x86_64)"],
+      };
+      const [file, label] = builds[os];
+      ["dlPrimary", "dlNav"].forEach(function (id) {
+        const el = document.getElementById(id);
+        if (el) el.href = base + file;
+      });
+      const lbl = document.getElementById("dlPrimaryLabel");
+      if (lbl) lbl.textContent = label;
+    })();
+
     (function () {
       const root = document.documentElement;
       const toggle = document.getElementById("themeToggle");
