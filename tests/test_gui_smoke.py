@@ -624,6 +624,7 @@ class DesktopAppSmokeTest(unittest.TestCase):
         self.assertEqual(by_email[a][1], "Final Nudge")
         self.assertEqual(by_email[b][1], "Follow Up")
         self.assertEqual(shown["template_label"], "1 Final Nudge · 1 Follow Up")
+        self.assertIsNone(shown["safety_warnings"])  # the starters don't promise a PDF that isn't attached
         self.assertNotEqual(by_email[a][0].split(":")[0], by_email[b][0].split(":")[0])
 
         # Once the final nudge has gone, the sequence is over.
