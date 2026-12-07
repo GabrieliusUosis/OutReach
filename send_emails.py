@@ -75,6 +75,7 @@ from reply_check import (  # noqa: E402
     check_for_replies,
     unsupported_reason as reply_check_unsupported_reason,
 )
+from version import __version__  # noqa: E402
 
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465
@@ -1389,6 +1390,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Send personalized recruiter outreach emails via Gmail, Outlook (OAuth2), or Proton Mail.",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
+    parser.add_argument("--version", action="version", version=f"OutReach {__version__}")
 
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument(

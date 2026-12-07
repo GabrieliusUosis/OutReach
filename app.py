@@ -45,6 +45,7 @@ from gui.targets import TargetsMixin
 from gui.contacts import ContactsMixin
 from gui.tasks import TasksMixin
 from gui.replies import RepliesMixin
+from gui.updates import UpdatesMixin
 
 # Enable crisp high-DPI rendering on Windows before creating Tk root.
 if sys.platform == "win32":
@@ -68,6 +69,7 @@ class OutreachApp(
     ContactsMixin,
     TasksMixin,
     RepliesMixin,
+    UpdatesMixin,
 ):
     """The main window. Each screen and area of logic lives in its own mixin under gui/."""
 
@@ -213,6 +215,8 @@ class OutreachApp(
         self.var_test_to = tk.StringVar(value="")
         self.var_alert_on_done = tk.BooleanVar(value=True)
         self.var_auto_check_replies = tk.BooleanVar(value=True)
+        self.var_auto_check_updates = tk.BooleanVar(value=True)
+        self._update_check_running = False
         self._reply_check_running = False
         self._reply_check_mode = ""
         self._reply_check_then = None
@@ -306,6 +310,7 @@ class OutreachApp(
             self.open_welcome_wizard(allow_dismiss=False)
         elif not skip_welcome:
             self.root.after(2500, self._auto_check_replies_on_start)
+            self.root.after(4000, self._auto_check_for_updates)
 
     def _tip(self, widget: tk.Misc, text: str) -> ToolTip:
         target = widget.button if isinstance(widget, FlatButton) else widget

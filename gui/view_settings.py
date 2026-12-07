@@ -14,6 +14,7 @@ from gui.constants import GITHUB_REPO_URL, SUPPORT_AUTHOR, SUPPORT_EMAIL
 from gui.dialogs import SentHistoryDialog
 from gui.helpers import open_local_file
 from gui.widgets import Card, FlatButton, ShortcutsDialog
+from version import __version__
 
 
 class SettingsViewMixin:
@@ -425,7 +426,7 @@ class SettingsViewMixin:
 
         about_card = Card(ext_right, t, padx=self._s(20), pady=self._s(14))
         about_card.pack(fill="x")
-        tk.Label(about_card.body, text=f"About {APP_NAME}", bg=t["surface"], fg=t["text"], font=(self.ui_font, 11, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(4)))
+        tk.Label(about_card.body, text=f"About {APP_NAME} v{__version__}", bg=t["surface"], fg=t["text"], font=(self.ui_font, 11, "bold"), anchor="w").pack(fill="x", pady=(0, self._s(4)))
         tk.Label(
             about_card.body,
             text="100% local desktop outreach tool · Zero external dependencies · Supports Gmail, Outlook / 365, and Proton Mail.",
@@ -446,6 +447,29 @@ class SettingsViewMixin:
             font=(self.mono_font, 8),
             anchor="w",
         ).pack(fill="x", pady=(0, self._s(10)))
+
+        update_row = tk.Frame(about_card.body, bg=t["surface"])
+        update_row.pack(fill="x", pady=(0, self._s(8)))
+        self.btn_check_updates = FlatButton(
+            update_row,
+            "Check for Updates",
+            self.check_for_updates_now,
+            t,
+            variant="primary",
+            font_spec=(self.ui_font, 8, "bold"),
+            padx=self._s(10),
+            pady=self._s(4),
+        )
+        self.btn_check_updates.pack(side="left", padx=(0, self._s(10)))
+        chk_updates = ttk.Checkbutton(
+            update_row,
+            text="Check automatically once a week",
+            variable=self.var_auto_check_updates,
+            command=self._on_auto_update_toggle,
+            style="Modern.TCheckbutton",
+        )
+        chk_updates.pack(side="left")
+        self._tip(chk_updates, "Only asks GitHub for the latest version number. Nothing about you, your contacts or your settings is sent.")
 
         about_btns = tk.Frame(about_card.body, bg=t["surface"])
         about_btns.pack(fill="x")
@@ -513,7 +537,7 @@ class SettingsViewMixin:
         py_ver = f"{sys.version_info.major}.{sys.version_info.minor}.{sys.version_info.micro}"
         tk_ver = str(self.root.tk.call("info", "patchlevel"))
         prov = core.normalize_provider(self.var_provider.get())
-        info = f"{APP_NAME} | OS: {sys.platform} | Python: {py_ver} | Tcl/Tk: {tk_ver} | Provider: {prov}"
+        info = f"{APP_NAME} v{__version__} | OS: {sys.platform} | Python: {py_ver} | Tcl/Tk: {tk_ver} | Provider: {prov}"
         try:
             self.root.clipboard_clear()
             self.root.clipboard_append(info)

@@ -757,6 +757,8 @@ class TasksMixin:
                     if not stopped and self.var_alert_on_done.get() and (sent > 0 or failed > 0):
                         self._play_completion_sound()
                         messagebox.showinfo("Batch Complete", f"{summary}\n\nDetails saved to {self.log_path.name}.", parent=self.root)
+                elif kind.startswith("update_"):
+                    self._handle_update_event(kind, payload)
                 elif kind.startswith("replies_"):
                     self._handle_reply_event(kind, payload)
                 elif kind == "test_done":
