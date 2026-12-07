@@ -230,6 +230,8 @@ class WorkspaceMixin:
         self.var_send_min_delay.set(min_d)
         self.var_send_max_delay.set(max_d)
         self.var_followup_days.set(self.env_data.get("FOLLOWUP_DAYS", str(core.DEFAULT_FOLLOWUP_DAYS)))
+        auto_replies = self.env_data.get("AUTO_CHECK_REPLIES", "true").strip().lower()
+        self.var_auto_check_replies.set(auto_replies not in ("false", "0", "no", "off"))
         self._sync_provider_ui()
         self._update_settings_resume_hint()
         self._update_settings_limit_hint()
@@ -373,7 +375,12 @@ class WorkspaceMixin:
             "UI_THEME": self.theme_name,
             "USER_FIELD": self.user_field,
             "ONBOARDING_COMPLETED": "true" if self.onboarding_completed else "false",
+            "AUTO_CHECK_REPLIES": "true" if self.var_auto_check_replies.get() else "false",
         }
+        # Keep hand-set IMAP overrides for reply checking.
+        for key in ("IMAP_HOST", "IMAP_PORT", "IMAP_SECURITY"):
+            if (self.env_data.get(key) or "").strip():
+                data[key] = self.env_data[key].strip()
         # Persist each provider's own saved keys separately (never cross-contaminating)
         for pkey in core.PROVIDER_KEYS:
             addr_key, pw_key = core.get_provider_env_keys(pkey)

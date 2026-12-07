@@ -282,6 +282,15 @@ class SettingsViewMixin:
         )
         self.settings_limit_hint.pack(fill="x", pady=(self._s(6), 0))
 
+        chk_replies = ttk.Checkbutton(
+            lim_card.body,
+            text="Check for replies automatically (when OutReach opens and before queueing follow-ups)",
+            variable=self.var_auto_check_replies,
+            style="Modern.TCheckbutton",
+        )
+        chk_replies.pack(fill="x", pady=(self._s(8), 0))
+        self._tip(chk_replies, "Read-only: OutReach only looks at who wrote to you and when, never message contents. Works with Gmail, Outlook and Proton Mail Bridge.")
+
         # Active workspace files card
         file_card = Card(right_col, t, padx=self._s(18), pady=self._s(12))
         file_card.pack(fill="x")

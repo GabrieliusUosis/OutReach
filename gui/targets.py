@@ -130,6 +130,10 @@ class TargetsMixin:
         """1-click: select all due follow-ups, load Follow Up template, and skip PDF attach."""
         if self.is_busy:
             return 0
+        # Check the inbox first so people who already answered don't get a follow-up.
+        if self._due_followup_indices() and self._should_check_before_followups():
+            if self._start_reply_check("followups", then=self.queue_due_followups):
+                return 0
         due = self._due_followup_indices()
         if not due:
             self._show_toast("No follow-ups due", subtitle="No unanswered sent contacts have passed your follow-up window.", kind="warn")

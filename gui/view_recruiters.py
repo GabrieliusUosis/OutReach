@@ -43,6 +43,9 @@ class RecruitersViewMixin:
         self.btn_import_rec.pack(side="right", padx=(0, self._s(6)))
         FlatButton(right, "Open CSV…", self.switch_csv_file, t, variant="secondary", font_spec=(self.ui_font, 9), padx=self._s(10), pady=self._s(6)).pack(side="right", padx=(0, self._s(6)))
         FlatButton(right, "Reload", self._reload_csv_action, t, variant="secondary", font_spec=(self.ui_font, 9), padx=self._s(10), pady=self._s(6)).pack(side="right", padx=(0, self._s(6)))
+        self.btn_check_replies = FlatButton(right, "Check Replies", self.check_replies, t, variant="replied", font_spec=(self.ui_font, 9, "bold"), padx=self._s(10), pady=self._s(6))
+        self.btn_check_replies.pack(side="right", padx=(0, self._s(6)))
+        self._tip(self.btn_check_replies, "Look in your inbox (read-only) for replies and mark those contacts ★ Replied")
 
         card = Card(view, t, padx=0, pady=0)
         card.pack(fill="both", expand=True)

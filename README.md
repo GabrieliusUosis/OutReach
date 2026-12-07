@@ -64,6 +64,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - Live-count filter pills (`All`, `Ready`, `No Email`, `Follow-up`, `Sent`, `Replied`, plus `Interview`/`Offer`/`Rejected`/`No response`/`Skipped`/`Failed`/`Issues` when present) and an audience toggle (`Everyone` · `Recruiters` · `Founders / Eng`).
   - Already-emailed contacts appear **greyed out (`✓ Sent`)** with a **Hide sent** checkbox.
   - Mark responses with **★ Replied**, and track how each application went with **Stage ▾** (Interview, Offer, Rejected, No response; also in the right-click menu and the contact editor). Contacts at any of these stages are always skipped by both the app and CLI. **Their Title**, **Target Role** and private **Notes** are kept separate; click **↗ Open** for LinkedIn URLs.
+  - **Check Replies**: looks in your inbox (read-only) for answers from people you've emailed and marks them **★ Replied**, so they never get a follow-up. It runs automatically when OutReach opens and before **Queue Follow-ups**, ignores out-of-office auto-replies, and can be undone with `Ctrl+Z`. Works with Gmail, Outlook and Proton Mail Bridge ([details](#checking-for-replies)).
   - Automatic **`Follow up (Nd)`** badge highlights unanswered contacts after `FOLLOWUP_DAYS` (default `7`) with a **1-click `Queue Follow-ups (N) →`** button that selects all due contacts, switches to the **Follow Up** template, and auto-unchecks the PDF attachment.
   - **Import / Paste** directly from Excel/Google Sheets/CSV, or LinkedIn's `Connections.csv` export (Settings → Data privacy → Get a copy of your data → Connections), with automatic duplicate skipping, column sorting, **Undo ↩ (`Ctrl+Z`)**, and easy unselection (**`Clear`**, click empty space, `Escape`, or right-click).
 - **Templates Tab & Multiple CVs**:
@@ -97,7 +98,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
 > **Note:** Some school/work Google Workspace admins disable App Passwords.
 
 ### Option B: Outlook / Hotmail / Microsoft 365 (OAuth 2.0 PKCE + Microsoft Graph)
-Microsoft retired standard SMTP passwords and App Passwords, so OutReach connects securely via browser OAuth 2.0 (`Mail.Send`) and saves sent messages straight to your Outlook **Sent Items** folder.
+Microsoft retired standard SMTP passwords and App Passwords, so OutReach connects securely via browser OAuth 2.0 (`Mail.Send`, plus `Mail.ReadBasic` for [checking replies](#checking-for-replies)) and saves sent messages straight to your Outlook **Sent Items** folder.
 1. Open [Microsoft Entra App Registrations](https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade) and click **+ New registration**.
 2. Choose **Accounts in any organizational directory and personal Microsoft accounts**, set Redirect URI platform to **Public client/native (mobile & desktop)** with URI `http://localhost`, and click **Register** (no client secret required).
 3. Copy the **Application (client) ID** into **Settings → Outlook / 365** (or `OUTLOOK_CLIENT_ID` in `.env`).
@@ -109,6 +110,17 @@ Microsoft retired standard SMTP passwords and App Passwords, so OutReach connect
 Free Proton accounts do not support SMTP. On a paid plan, pick either:
 - **Proton Mail Bridge** (`proton_bridge`, any paid plan): install and keep [Proton Mail Bridge](https://proton.me/mail/bridge) open locally (`127.0.0.1:1025`, `STARTTLS`), then copy the **Bridge-generated password** from *Mailbox details* (not your main Proton login password). Local loopback self-signed TLS is handled automatically (or set `SMTP_CA_CERT` in `.env` to pin Bridge's exported `cert.pem`).
 - **Proton SMTP Token** (`proton_smtp`, paid custom-domain plans): no desktop Bridge needed — connects to `smtp.protonmail.ch:587` (`STARTTLS`). Create a token under *Proton Settings → All settings → IMAP/SMTP → SMTP tokens*.
+
+### Checking for replies
+
+**Check Replies** (Recruiters tab, or `python send_emails.py --check-replies`) marks contacts **★ Replied** when they've answered, so follow-ups stop by themselves.
+
+- **What it reads:** only the sender, date and subject of messages from addresses you've emailed, received after your first email to them. Message bodies are never downloaded, your mailbox is opened read-only, and nothing is saved except the *Replied* status.
+- **Gmail:** uses the same App Password over IMAP (`imap.gmail.com:993`).
+- **Outlook / 365:** uses Microsoft's `Mail.ReadBasic` permission, which can't see message contents. If you signed in before this feature existed, click **Sign in with Microsoft** once more to grant it; sending keeps working either way.
+- **Proton Mail Bridge:** uses the Bridge password over IMAP (`127.0.0.1:1143`, `STARTTLS`). Proton SMTP tokens can only send, so reply checking needs Bridge.
+- **Not counted as replies:** out-of-office messages and other automatic replies, and messages from a *different* address at the same company.
+- Turn the automatic checks off under **Settings → Pacing, Daily Cap & Follow-ups**. If you changed Bridge's IMAP port, set `IMAP_PORT` in `.env`.
 
 ---
 
@@ -144,6 +156,7 @@ python send_emails.py --send --limit 5
 | `--plain-only` | Send `text/plain` only (omit clean sans-serif HTML part) |
 | `--ignore-log` | Only check CSV `status`; ignore `sent_log.csv` |
 | `--yes` | Skip the `Type 'yes'` confirmation prompt |
+| `--check-replies` | Check your inbox (read-only) for replies and mark those contacts `replied` |
 | `--outlook-login` | Sign in to Outlook / Microsoft 365 via browser OAuth2 |
 | `--outlook-logout` | Delete the locally cached `.outlook_token.json` token |
 
@@ -190,6 +203,8 @@ One `KEY=value` per line. Blank lines and lines starting with `#` are ignored; v
 | `UI_THEME` | `light` or `dark` | `light` |
 | `USER_FIELD` | Wizard field profile (`stem`, `finance`, `business`, `creative`, `healthcare`, `other`) | `stem` |
 | `ONBOARDING_COMPLETED` | `true` once the welcome wizard is finished | `false` |
+| `AUTO_CHECK_REPLIES` | Check for replies when the app opens and before queueing follow-ups (`true`/`false`) | `true` |
+| `IMAP_HOST`, `IMAP_PORT`, `IMAP_SECURITY` | Reply-check overrides (`IMAP_SECURITY` is `ssl` or `starttls`) | Gmail `imap.gmail.com:993` `ssl`; Bridge `127.0.0.1:1143` `starttls` |
 
 ### `recruiters.csv` (contacts)
 
