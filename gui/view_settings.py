@@ -291,6 +291,15 @@ class SettingsViewMixin:
         chk_replies.pack(fill="x", pady=(self._s(8), 0))
         self._tip(chk_replies, "Read-only: OutReach only looks at who wrote to you and when, never message contents. Works with Gmail, Outlook and Proton Mail Bridge.")
 
+        chk_hours = ttk.Checkbutton(
+            lim_card.body,
+            text="Warn before sending late at night or at the weekend",
+            variable=self.var_warn_off_hours,
+            style="Modern.TCheckbutton",
+        )
+        chk_hours.pack(fill="x", pady=(self._s(4), 0))
+        self._tip(chk_hours, "Uses your computer's clock: before 7am, after 9pm, or Saturday and Sunday. Turn it off if you email people in other time zones.")
+
         # Active workspace files card
         file_card = Card(right_col, t, padx=self._s(18), pady=self._s(12))
         file_card.pack(fill="x")

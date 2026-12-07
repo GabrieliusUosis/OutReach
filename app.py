@@ -218,6 +218,7 @@ class OutreachApp(
         self.var_alert_on_done = tk.BooleanVar(value=True)
         self.var_auto_check_replies = tk.BooleanVar(value=True)
         self.var_auto_check_updates = tk.BooleanVar(value=True)
+        self.var_warn_off_hours = tk.BooleanVar(value=True)
         self._update_check_running = False
         self._reply_check_running = False
         self._reply_check_mode = ""

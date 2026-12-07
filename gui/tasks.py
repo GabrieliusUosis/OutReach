@@ -334,6 +334,25 @@ class TasksMixin:
             )
         return warnings
 
+    def _confirm_send_time(self, now: dt.datetime | None = None) -> bool:
+        """Late at night or at the weekend, suggest waiting. True to go ahead with the send."""
+        if not self.var_warn_off_hours.get():
+            return True
+        warning = core.send_time_warning(now)
+        if not warning:
+            return True
+        go = messagebox.askyesno(
+            "Send Outside Working Hours?",
+            f"{warning}\n\nSend now anyway?\n\n(You can turn this check off in Settings.)",
+            icon="warning",
+            default="no",
+            parent=self.root,
+        )
+        if not go:
+            best = core.describe_send_time(core.next_good_send_time(now or dt.datetime.now()), now or dt.datetime.now())
+            self._set_status(f"Not sent. A good time to send: {best}.", self.theme["text_secondary"])
+        return go
+
     def start_test_send(self) -> None:
         if self.is_busy:
             return
@@ -472,6 +491,9 @@ class TasksMixin:
             core.validate_template_syntax(subject_tpl, body_tpl)
         except (ValueError, FileNotFoundError) as exc:
             messagebox.showerror("Cannot Start Send", str(exc), parent=self.root)
+            return
+
+        if not self._confirm_send_time():
             return
 
         greeting_override = self._selected_greeting_override()
