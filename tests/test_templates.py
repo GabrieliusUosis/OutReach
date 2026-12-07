@@ -92,8 +92,10 @@ class VariationTests(unittest.TestCase):
 
 class LoadTemplateTests(unittest.TestCase):
     def write(self, text):
-        tmp = tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8")
-        tmp.write(text)
+        # Write raw bytes so the line endings are exactly as given on every OS
+        # (text mode on Windows would turn "\n" into "\r\n").
+        tmp = tempfile.NamedTemporaryFile("wb", suffix=".txt", delete=False)
+        tmp.write(text.encode("utf-8"))
         tmp.close()
         self.addCleanup(Path(tmp.name).unlink)
         return Path(tmp.name)
