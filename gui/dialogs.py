@@ -8,6 +8,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import email_guess
 import send_emails as core
 
 from gui.helpers import filter_new_contacts, normalize_http_url, parse_bulk_rows, parse_merge_csv, slugify_template_name
@@ -85,9 +86,12 @@ class RecruiterDialog(tk.Toplevel):
         *,
         title: str,
         initial: dict[str, str] | None = None,
+        known_contacts: list[tuple[str, str, str]] | None = None,
     ) -> None:
         super().__init__(parent)
         s = lambda px: max(1, int(round(px * scale)))
+        self._ui_font, self._theme, self._scale = ui_font, theme, scale
+        self.known_contacts = known_contacts or []
         self.title(title)
         self.configure(bg=theme["surface"])
         self.resizable(False, False)
@@ -137,8 +141,16 @@ class RecruiterDialog(tk.Toplevel):
             hdr.pack(fill="x", pady=(0, 2))
             tk.Label(hdr, text=label_text, bg=theme["surface"], fg=theme["text"], font=(ui_font, 9, "bold")).pack(side="left")
             tk.Label(hdr, text=hint, bg=theme["surface"], fg=theme["text_muted"], font=(ui_font, 8)).pack(side="right")
-            entry = ttk.Entry(row, textvariable=self.vars[key], width=46, font=(ui_font, 9))
-            entry.pack(fill="x", ipady=s(3))
+            if key == "email":
+                line = tk.Frame(row, bg=theme["surface"])
+                line.pack(fill="x")
+                entry = ttk.Entry(line, textvariable=self.vars[key], width=34, font=(ui_font, 9))
+                entry.pack(side="left", fill="x", expand=True, ipady=s(3))
+                self.btn_guess = FlatButton(line, "Guess…", self._open_guesser, theme, variant="secondary", font_spec=(ui_font, 8, "bold"), padx=s(9), pady=s(3))
+                self.btn_guess.pack(side="right", padx=(s(6), 0))
+            else:
+                entry = ttk.Entry(row, textvariable=self.vars[key], width=46, font=(ui_font, 9))
+                entry.pack(fill="x", ipady=s(3))
             if first_entry is None:
                 first_entry = entry
 
@@ -187,6 +199,18 @@ class RecruiterDialog(tk.Toplevel):
         center_dialog(self, parent)
         if first_entry is not None:
             first_entry.focus_set()
+
+    def _open_guesser(self) -> None:
+        name = self.vars["name"].get().strip()
+        company = self.vars["company"].get().strip()
+        if not name or not company:
+            self.error_lbl.configure(text="Enter the contact's name and company first, then click Guess.")
+            return
+        self.error_lbl.configure(text="")
+        dlg = EmailGuessDialog(self, self._ui_font, self._theme, self._scale, name=name, company=company, known_contacts=self.known_contacts)
+        self.wait_window(dlg)
+        if dlg.result:
+            self.vars["email"].set(dlg.result)
 
     def _on_save(self) -> None:
         name = self.vars["name"].get().strip()
@@ -237,6 +261,117 @@ class RecruiterDialog(tk.Toplevel):
             "notes": notes,
             "status": status,
         }
+        self.destroy()
+
+
+class EmailGuessDialog(tk.Toplevel):
+    """Pick a likely address for a contact from common formats (offline: nothing is checked or sent)."""
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        ui_font: str,
+        theme: dict,
+        scale: float,
+        *,
+        name: str,
+        company: str,
+        known_contacts: list[tuple[str, str, str]],
+    ) -> None:
+        super().__init__(parent)
+        s = lambda px: max(1, int(round(px * scale)))
+        self.theme = theme
+        self.name = name
+        self.result: str | None = None
+        self.suggestions: list[email_guess.Suggestion] = []
+        self.title("Suggest an Email Address")
+        self.configure(bg=theme["surface"])
+        self.resizable(False, False)
+        self.transient(parent)
+        self.grab_set()
+        apply_windows_titlebar_style(self, theme)
+
+        domain, self.known_pattern, self.known_example = email_guess.known_company_formats(company, known_contacts)
+        if domain:
+            domain_note = f"From your other contacts at {company}."
+        else:
+            domain = email_guess.guess_domain(company)
+            domain_note = "Guessed from the company name: check it against their website."
+
+        box = tk.Frame(self, bg=theme["surface"], padx=s(22), pady=s(16))
+        box.pack(fill="both", expand=True)
+        tk.Label(box, text="Suggest an email address", bg=theme["surface"], fg=theme["text"], font=(ui_font, 12, "bold"), anchor="w").pack(fill="x")
+        tk.Label(box, text=f"For {name} at {company}", bg=theme["surface"], fg=theme["text_muted"], font=(ui_font, 9), anchor="w").pack(fill="x", pady=(0, s(10)))
+
+        tk.Label(box, text="Company email domain", bg=theme["surface"], fg=theme["text"], font=(ui_font, 9, "bold"), anchor="w").pack(fill="x")
+        self.var_domain = tk.StringVar(value=domain)
+        domain_row = tk.Frame(box, bg=theme["surface"])
+        domain_row.pack(fill="x", pady=(2, 0))
+        tk.Label(domain_row, text="@", bg=theme["surface"], fg=theme["text_muted"], font=(ui_font, 10)).pack(side="left", padx=(0, s(4)))
+        self.domain_entry = ttk.Entry(domain_row, textvariable=self.var_domain, width=36, font=(ui_font, 9))
+        self.domain_entry.pack(side="left", fill="x", expand=True, ipady=s(3))
+        tk.Label(box, text=domain_note, bg=theme["surface"], fg=theme["text_muted"], font=(ui_font, 8), anchor="w").pack(fill="x", pady=(2, s(10)))
+
+        tk.Label(box, text="Likely addresses", bg=theme["surface"], fg=theme["text"], font=(ui_font, 9, "bold"), anchor="w").pack(fill="x")
+        list_border = tk.Frame(box, bg=theme["border_strong"], padx=1, pady=1)
+        list_border.pack(fill="x", pady=(2, s(8)))
+        self.listbox = tk.Listbox(
+            list_border,
+            height=8,
+            width=52,
+            activestyle="none",
+            exportselection=False,
+            relief="flat",
+            highlightthickness=0,
+            bg=theme["input_bg"],
+            fg=theme["text"],
+            selectbackground=theme["primary"],
+            selectforeground="#FFFFFF",
+            font=(ui_font, 10),
+        )
+        self.listbox.pack(fill="x")
+        self.listbox.bind("<Double-Button-1>", lambda _e: self._use())
+
+        tk.Label(
+            box,
+            text="These are guesses: OutReach can't check which one exists, and a wrong one bounces. "
+            "If you can, confirm the format on the company's website or a public email signature.",
+            bg=theme["surface"],
+            fg=theme["text_muted"],
+            font=(ui_font, 8),
+            anchor="w",
+            justify="left",
+            wraplength=s(400),
+        ).pack(fill="x", pady=(0, s(12)))
+
+        btns = tk.Frame(box, bg=theme["surface"])
+        btns.pack(fill="x")
+        self.btn_use = FlatButton(btns, "Use This Address", self._use, theme, variant="primary", font_spec=(ui_font, 9, "bold"), padx=s(14), pady=s(5))
+        self.btn_use.pack(side="right")
+        FlatButton(btns, "Cancel", self.destroy, theme, variant="secondary", font_spec=(ui_font, 9), padx=s(12), pady=s(5)).pack(side="right", padx=(0, s(8)))
+
+        self.var_domain.trace_add("write", lambda *_: self._refresh())
+        self._refresh()
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Return>", lambda _e: self._use())
+        center_dialog(self, parent)
+        self.listbox.focus_set()
+
+    def _refresh(self) -> None:
+        self.suggestions = email_guess.suggest(self.name, self.var_domain.get(), preferred=self.known_pattern)
+        self.listbox.delete(0, "end")
+        for sug in self.suggestions:
+            tag = f"   ← same format as {self.known_example}" if sug.matches_known else ""
+            self.listbox.insert("end", f"{sug.email}{tag}")
+        if self.suggestions:
+            self.listbox.selection_set(0)
+        self.btn_use.set_enabled(bool(self.suggestions))
+
+    def _use(self) -> None:
+        picked = self.listbox.curselection()
+        if not picked or picked[0] >= len(self.suggestions):
+            return
+        self.result = self.suggestions[picked[0]].email
         self.destroy()
 
 
