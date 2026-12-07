@@ -3,11 +3,14 @@
 Skipped automatically when there is no display (CI runs it under a virtual display on Linux).
 """
 
+import datetime as dt
 import shutil
 import tempfile
+import time
 import tkinter as tk
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -107,6 +110,64 @@ class DesktopAppSmokeTest(unittest.TestCase):
         app.csv_rows[idx][app.csv_col_map["status"]], app.csv_rows[idx][app.csv_col_map["sent_at"]] = original
         app.var_send_scope.set("all")
         app.selected_send_indices = set()
+        app.refresh_all_indicators()
+        self.root.update()
+
+    def _wait_for_reply_check(self):
+        deadline = time.time() + 5
+        while self.app._reply_check_running and time.time() < deadline:
+            self.root.update()
+            time.sleep(0.02)
+        self.root.update()
+        self.assertFalse(self.app._reply_check_running)
+
+    def test_check_replies_marks_contacts_and_can_be_undone(self):
+        import reply_check
+        import send_emails as core
+
+        app = self.app
+        c = app.csv_col_map
+        snap = app._snapshot_csv()
+        self.addCleanup(self._restore_snapshot, snap)
+        first, second = app.csv_rows[0], app.csv_rows[1]
+        old = (dt.datetime.now() - dt.timedelta(days=20)).strftime("%Y-%m-%d %H:%M:%S")
+        for row in (first, second):
+            row[c["status"]], row[c["sent_at"]] = "sent", old
+        app.refresh_all_indicators()
+        self.assertEqual(len(app._due_followup_indices()), 2)
+
+        reply = reply_check.Reply(first[c["email"]].lower(), dt.datetime.now(), "Re: hello", False)
+        ooo = reply_check.Reply(second[c["email"]].lower(), dt.datetime.now(), "Out of office", True)
+        seen = []
+
+        def fake_check(cfg, candidates, progress=None):
+            seen.append(sorted(cand.email for cand in candidates))
+            if progress:
+                progress(len(candidates), len(candidates))
+            return [reply, ooo]
+
+        with mock.patch.object(core, "check_for_replies", fake_check), \
+                mock.patch.object(app, "_reply_check_config", return_value=(app._current_config(attach_override=False), "")), \
+                mock.patch("gui.replies.messagebox") as box:
+            # Queueing follow-ups checks for replies first, so only the person who didn't answer is queued.
+            app.queue_due_followups()
+            self._wait_for_reply_check()
+
+        self.assertEqual(seen, [sorted([first[c["email"]].lower(), second[c["email"]].lower()])])
+        self.assertEqual((first[c["status"]], second[c["status"]]), ("replied", "sent"))
+        self.assertEqual(app.selected_send_indices, {1})
+        box.showinfo.assert_not_called()  # only the button shows a summary dialog
+
+        app.undo_last_csv_action()
+        self.assertEqual(app.csv_rows[0][c["status"]], "sent")
+
+    def _restore_snapshot(self, snap):
+        app = self.app
+        app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap
+        app._save_csv_or_warn()
+        app.var_send_scope.set("all")
+        app.selected_send_indices = set()
+        app.show_view("recruiters")
         app.refresh_all_indicators()
         self.root.update()
 

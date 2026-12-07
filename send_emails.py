@@ -67,6 +67,14 @@ from mail_providers import (  # noqa: E402
     normalize_provider,
     run_outlook_oauth_login,
 )
+from reply_check import (  # noqa: E402
+    OUTLOOK_NEEDS_SIGNIN,
+    Candidate as ReplyCandidate,
+    Reply,
+    ReplyCheckError,
+    check_for_replies,
+    unsupported_reason as reply_check_unsupported_reason,
+)
 
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 465
@@ -922,6 +930,60 @@ def load_sent_log_details(log_path: Path, today_str: str) -> tuple[set[str], int
     return sent_emails, sent_today, latest_sent
 
 
+def load_first_sent_map(log_path: Path) -> dict[str, str]:
+    """Return the earliest 'sent' timestamp per lowercase email in the sent log."""
+    first: dict[str, str] = {}
+    if not log_path.is_file():
+        return first
+    with log_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if (row.get("status") or "").strip().lower() != "sent":
+                continue
+            email = (row.get("email") or "").strip().lower()
+            ts_val = (row.get("timestamp") or "").strip() or (row.get("date") or "").strip()
+            if email and ts_val and (email not in first or ts_val < first[email]):
+                first[email] = ts_val
+    return first
+
+
+def reply_check_candidates(
+    raw_rows: list[dict[str, str]],
+    col_map: dict[str, str],
+    first_sent: dict[str, str],
+) -> list[ReplyCandidate]:
+    """Contacts worth checking for replies: emailed, and not already replied/at a later stage or skipped."""
+    candidates: list[ReplyCandidate] = []
+    for row in raw_rows:
+        email = (row.get(col_map["email"]) or "").strip()
+        status = normalize_status(row.get(col_map["status"]))
+        if not is_valid_email(email) or is_stage_status(status) or status == "skip":
+            continue
+        times = [parse_sent_datetime(first_sent.get(email.lower(), ""))]
+        if status == "sent":
+            times.append(parse_sent_datetime(row.get(col_map["sent_at"]) or ""))
+        known = [t for t in times if t is not None]
+        if known:
+            candidates.append(ReplyCandidate(email.lower(), min(known)))
+    return candidates
+
+
+def mark_replied(
+    raw_rows: list[dict[str, str]],
+    col_map: dict[str, str],
+    replies: Iterable[Reply],
+) -> list[int]:
+    """Set status 'replied' on rows that got a real (not automatic) reply. Returns the changed row indexes."""
+    replied = {r.email.lower() for r in replies if not r.automatic}
+    changed: list[int] = []
+    for idx, row in enumerate(raw_rows):
+        email = (row.get(col_map["email"]) or "").strip().lower()
+        status = normalize_status(row.get(col_map["status"]))
+        if email in replied and not is_stage_status(status) and status != "skip":
+            row[col_map["status"]] = "replied"
+            changed.append(idx)
+    return changed
+
+
 def load_sent_log(log_path: Path, today_str: str) -> tuple[set[str], int]:
     """Return (set of lowercase emailed addresses, count sent today)."""
     sent_emails, sent_today, _ = load_sent_log_details(log_path, today_str)
@@ -1345,6 +1407,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Send live emails to pending recruiters.",
     )
     mode.add_argument(
+        "--check-replies",
+        action="store_true",
+        help="Check your inbox (read-only) for replies from people you've emailed and mark them 'replied'.",
+    )
+    mode.add_argument(
         "--outlook-login",
         action="store_true",
         help="Sign in to Outlook / Hotmail / Microsoft 365 via browser OAuth2 (saves token locally).",
@@ -1514,6 +1581,29 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
     )
 
 
+def run_reply_check_cli(config: Config, csv_path: Path, log_path: Path) -> int:
+    fieldnames, raw_rows, col_map = load_recruiters_csv(csv_path)
+    candidates = reply_check_candidates(raw_rows, col_map, load_first_sent_map(log_path))
+    print(f"Checking {config.provider_spec.label} for replies from {len(candidates)} contact(s) (read-only)...")
+    try:
+        replies = check_for_replies(config, candidates, progress=lambda done, total: print(f"  {done}/{total} checked"))
+    except ReplyCheckError as exc:
+        print(f"[ERR] {exc}", file=sys.stderr)
+        return 1
+
+    changed = mark_replied(raw_rows, col_map, replies)
+    for idx in changed:
+        row = raw_rows[idx]
+        print(f"[REPLIED] {row[col_map['name']].strip()} <{row[col_map['email']].strip()}> ({row[col_map['company']].strip()})")
+    for reply in sorted({r.email: r for r in replies if r.automatic}.values(), key=lambda r: r.email):
+        print(f"[AUTO]    {reply.email} sent an automatic reply ({reply.subject!r}); not marked as replied")
+    if changed and not save_recruiters_csv(csv_path, fieldnames, raw_rows):
+        print(f"[ERR] Could not save {csv_path.name} (is it open in Excel?).", file=sys.stderr)
+        return 1
+    print(f"Done: {len(changed)} contact(s) marked replied.")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     mode = "send" if args.send else ("test" if args.test else "dry-run")
@@ -1553,6 +1643,9 @@ def main(argv: list[str] | None = None) -> int:
         csv_path = resolve_path(args.csv, base_dir)
         template_path = resolve_path(args.template, base_dir)
         log_path = resolve_path(args.log, base_dir)
+
+        if args.check_replies:
+            return run_reply_check_cli(config, csv_path, log_path)
 
         subject_template, body_template = load_template(template_path)
         founder_template_pair: tuple[str, str] | None = None

@@ -67,6 +67,7 @@ class TasksMixin:
             self.btn_edit_rec,
             self.btn_replied_rec,
             self.btn_stage_rec,
+            self.btn_check_replies,
             self.btn_skip_rec,
             self.btn_reset_rec,
             self.btn_del_rec,
@@ -756,6 +757,8 @@ class TasksMixin:
                     if not stopped and self.var_alert_on_done.get() and (sent > 0 or failed > 0):
                         self._play_completion_sound()
                         messagebox.showinfo("Batch Complete", f"{summary}\n\nDetails saved to {self.log_path.name}.", parent=self.root)
+                elif kind.startswith("replies_"):
+                    self._handle_reply_event(kind, payload)
                 elif kind == "test_done":
                     self.progress_bar.stop()
                     self.progress_bar.configure(mode="determinate")

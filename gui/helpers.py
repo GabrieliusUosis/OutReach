@@ -358,9 +358,14 @@ def write_env_file(env_path: Path, data: dict[str, str]) -> None:
             f"UI_THEME={format_env_value(data.get('UI_THEME', 'light'))}",
             f"USER_FIELD={format_env_value(data.get('USER_FIELD', 'stem'))}",
             f"ONBOARDING_COMPLETED={format_env_value(data.get('ONBOARDING_COMPLETED', 'false'))}",
-            "",
+            f"AUTO_CHECK_REPLIES={format_env_value(data.get('AUTO_CHECK_REPLIES', 'true'))}",
         ]
     )
+    # Optional IMAP overrides for reply checking (only written when set by hand).
+    for key in ("IMAP_HOST", "IMAP_PORT", "IMAP_SECURITY"):
+        if (data.get(key) or "").strip():
+            lines.append(f"{key}={format_env_value(data[key])}")
+    lines.append("")
     env_path.write_text("\n".join(lines), encoding="utf-8")
 
 

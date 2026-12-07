@@ -43,7 +43,7 @@ DEFAULT_HTTP_TIMEOUT_SECONDS = 30
 OUTLOOK_MAX_ATTACHMENT_BYTES = 3 * 1024 * 1024
 SMTP_MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 
-OUTLOOK_SCOPES = (
+OUTLOOK_SEND_SCOPES = (
     "offline_access",
     "openid",
     "profile",
@@ -51,6 +51,10 @@ OUTLOOK_SCOPES = (
     "https://graph.microsoft.com/User.Read",
     "https://graph.microsoft.com/Mail.Send",
 )
+# Mail.ReadBasic lets OutReach notice replies: it can see who a message is from,
+# when it arrived and its subject, but never its body or attachments.
+OUTLOOK_READ_SCOPE = "https://graph.microsoft.com/Mail.ReadBasic"
+OUTLOOK_SCOPES = OUTLOOK_SEND_SCOPES + (OUTLOOK_READ_SCOPE,)
 
 # Optional shared public-client App Registration ID (empty by default so each user
 # supplies their own free Entra ID Client ID, or a maintainer can set a shared one).
@@ -109,6 +113,9 @@ To enable "Sign in with Microsoft", create a free public-client App ID once
 
 Notes:
 • Your refresh token is stored locally in .outlook_token.json (never uploaded).
+• Microsoft will also ask to let OutReach "read your basic mail". That lets
+  "Check Replies" see who wrote to you and when (never the message text), so
+  contacts who answer are marked Replied and get no follow-ups.
 • Sent emails are saved automatically in your Outlook Sent Items folder.
 • Some university / work Microsoft 365 admins restrict third-party apps — if
   Microsoft says "Need admin approval", use a personal Outlook/Gmail/Proton account.
@@ -920,6 +927,22 @@ def run_outlook_oauth_login(
     return record
 
 
+def outlook_token_can_read_mail(token_data: dict | None) -> bool | None:
+    """Whether a saved sign-in allows checking for replies: True, False, or None if unknown."""
+    scope = str((token_data or {}).get("scope", "")).lower()
+    if not scope:
+        return None
+    granted = {item.rsplit("/", 1)[-1] for item in scope.split()}
+    return bool(granted & {"mail.readbasic", "mail.read", "mail.readwrite"})
+
+
+def _refresh_scopes(token_data: dict) -> tuple[str, ...]:
+    # Only ask for what the user already agreed to: asking a refresh for a new
+    # permission fails, which would stop people who signed in before reply
+    # checking existed from sending at all.
+    return OUTLOOK_SCOPES if outlook_token_can_read_mail(token_data) else OUTLOOK_SEND_SCOPES
+
+
 def refresh_outlook_token(
     token_data: dict,
     *,
@@ -947,7 +970,7 @@ def refresh_outlook_token(
             "client_id": cid,
             "grant_type": "refresh_token",
             "refresh_token": refresh_tok,
-            "scope": " ".join(OUTLOOK_SCOPES),
+            "scope": " ".join(_refresh_scopes(token_data)),
         },
     )
     access_token = str(tok_resp.get("access_token", "")).strip()
@@ -1097,6 +1120,15 @@ class OutlookGraphSender:
 
     def connect(self) -> None:
         self._ensure_token(force_refresh=False)
+
+    def access_token(self, force_refresh: bool = False) -> str:
+        """A current Graph access token, refreshed if needed."""
+        return self._ensure_token(force_refresh=force_refresh)
+
+    def can_read_mail(self) -> bool | None:
+        """Whether this sign-in allows checking for replies (None if the saved token doesn't say)."""
+        self._ensure_token(force_refresh=False)
+        return outlook_token_can_read_mail(self._token_data)
 
     def verify(self) -> str:
         token = self._ensure_token(force_refresh=False)
