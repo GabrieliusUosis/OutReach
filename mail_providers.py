@@ -358,6 +358,26 @@ def is_valid_tenant(value: str) -> bool:
     return bool(cleaned and _TENANT_REGEX.match(cleaned))
 
 
+# Certificate bundles that ship with the operating system, used when Python has none
+# of its own (python.org's macOS Python and apps built from it, until "Install
+# Certificates.command" has been run).
+_SYSTEM_CA_BUNDLES = ("/etc/ssl/cert.pem", "/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")
+
+
+def create_tls_context(cafile: str | None = None) -> ssl.SSLContext:
+    """A verifying TLS context that also works when Python ships without CA certificates."""
+    ctx = ssl.create_default_context(cafile=cafile)
+    if cafile is None and not ctx.get_ca_certs():
+        paths = ssl.get_default_verify_paths()
+        has_python_certs = bool(paths.cafile) or bool(paths.capath and os.path.isdir(paths.capath) and os.listdir(paths.capath))
+        if not has_python_certs:
+            for bundle in _SYSTEM_CA_BUNDLES:
+                if os.path.isfile(bundle):
+                    ctx.load_verify_locations(cafile=bundle)
+                    break
+    return ctx
+
+
 def is_loopback_host(host: str) -> bool:
     return (host or "").strip().lower().strip("[]") in _LOOPBACK_HOSTS
 
@@ -426,15 +446,15 @@ class SMTPSender:
         if not verify:
             if not is_loopback_host(self.host):
                 raise ssl.SSLError("Refusing to disable TLS verification for a non-loopback SMTP host.")
-            ctx = ssl.create_default_context()
+            ctx = create_tls_context()
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
             return ctx
         if self.ca_cert is not None:
             if not self.ca_cert.is_file():
                 raise FileNotFoundError(f"SMTP CA certificate file not found: {self.ca_cert}")
-            return ssl.create_default_context(cafile=str(self.ca_cert))
-        return ssl.create_default_context()
+            return create_tls_context(cafile=str(self.ca_cert))
+        return create_tls_context()
 
     def _open_and_login(self, context: ssl.SSLContext) -> smtplib.SMTP:
         if self.security == "ssl":
@@ -653,7 +673,7 @@ def _http_post_form(url: str, form: dict[str, str], *, timeout: int = DEFAULT_HT
         },
         method="POST",
     )
-    ctx = ssl.create_default_context()
+    ctx = create_tls_context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             raw = resp.read().decode("utf-8", errors="replace")
@@ -706,7 +726,7 @@ def fetch_outlook_profile(access_token: str, *, timeout: int = DEFAULT_HTTP_TIME
         },
         method="GET",
     )
-    ctx = ssl.create_default_context()
+    ctx = create_tls_context()
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as resp:
             payload = json.loads(resp.read().decode("utf-8", errors="replace") or "{}")
@@ -1169,7 +1189,7 @@ class OutlookGraphSender:
             },
             method="POST",
         )
-        ctx = ssl.create_default_context()
+        ctx = create_tls_context()
         try:
             with urllib.request.urlopen(req, timeout=self.timeout, context=ctx) as resp:
                 resp.read()

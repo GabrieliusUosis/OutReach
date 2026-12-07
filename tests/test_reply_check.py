@@ -376,6 +376,22 @@ class ProviderSupportTests(unittest.TestCase):
         self.assertFalse(rc.is_automatic_reply({"Auto-Submitted": "no"}, "Re: Internship question"))
 
 
+class TlsContextTests(unittest.TestCase):
+    def test_falls_back_to_system_certificates_when_python_has_none(self):
+        import ssl
+
+        bundles = [b for b in mail_providers._SYSTEM_CA_BUNDLES if os.path.isfile(b)]
+        if not bundles:
+            self.skipTest("no system certificate bundle on this OS (Windows uses its own store)")
+        empty_paths = ssl.DefaultVerifyPaths(None, None, "SSL_CERT_FILE", "/nonexistent.pem", "SSL_CERT_DIR", "/nonexistent")
+        with mock.patch.object(ssl, "create_default_context", lambda cafile=None: ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)), \
+                mock.patch.object(ssl, "get_default_verify_paths", return_value=empty_paths):
+            ctx = mail_providers.create_tls_context()
+        self.assertGreater(len(ctx.get_ca_certs()), 0)
+        self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+
+
 class OutlookScopeTests(unittest.TestCase):
     def test_old_sign_ins_refresh_with_send_scopes_only(self):
         old = {"scope": "openid profile email https://graph.microsoft.com/Mail.Send https://graph.microsoft.com/User.Read"}
