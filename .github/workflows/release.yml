@@ -48,7 +48,8 @@ jobs:
 
       - name: Verify syntax and Tk
         run: |
-          python -m py_compile mail_providers.py send_emails.py app.py welcome_wizard.py
+          python -m compileall -q app.py send_emails.py mail_providers.py welcome_wizard.py gui
+          python -m unittest discover -s tests -t .
           python -c "import tkinter; print('Tk', tkinter.TkVersion)"
 
       - name: Install PyInstaller
