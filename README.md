@@ -68,12 +68,13 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - Already-emailed contacts appear **greyed out (`✓ Sent`)** with a **Hide sent** checkbox.
   - Mark responses with **★ Replied**, and track how each application went with **Stage ▾** (Interview, Offer, Rejected, No response; also in the right-click menu and the contact editor). Contacts at any of these stages are always skipped by both the app and CLI. **Their Title**, **Target Role** and private **Notes** are kept separate; click **↗ Open** for LinkedIn URLs.
   - **Check Replies**: looks in your inbox (read-only) for answers from people you've emailed and marks them **★ Replied**, so they never get a follow-up. It runs automatically when OutReach opens and before **Queue Follow-ups**, ignores out-of-office auto-replies, and can be undone with `Ctrl+Z`. Works with Gmail, Outlook and Proton Mail Bridge ([details](#checking-for-replies)).
-  - Automatic **`Follow up (Nd)`** badge highlights unanswered contacts after `FOLLOWUP_DAYS` (default `7`) with a **1-click `Queue Follow-ups (N) →`** button that selects all due contacts, switches to the **Follow Up** template, and auto-unchecks the PDF attachment.
-  - **Add to Calendar** saves a follow-up reminder for everyone still waiting on a reply as an `.ics` file: one all-day event per person on the day their follow-up is due (overdue ones on today), with a 9am alert. Open it to add it to Apple Calendar or Outlook, or import it in Google Calendar (Settings → Import & export). Exporting again updates the same events instead of duplicating them.
+  - **Follow-up sequences**: each contact gets the first email, a follow-up `FOLLOWUP_DAYS` later (default `7`), then an optional **final nudge** `FINAL_NUDGE_DAYS` after the follow-up (default `7`, `0` turns it off), and then no more. A reply, or any stage such as Interview, ends the sequence early. The table shows **`Follow up (Nd)`** or **`Final nudge (Nd)`** when the next email is due, **✓ Followed up** while waiting after a follow-up, and **Sequence done** at the end.
+  - **1-click `Queue Follow-ups (N) →`** checks for replies, then selects everyone due, opens the **Follow Up** template and unchecks the PDF attachment. Each contact gets the template for their step (`follow_up.txt` or `final_nudge.txt`), and you review the batch before anything is sent. Pair it with **Schedule…** to send them at a good time.
+  - **Add to Calendar** saves a reminder for everyone still waiting on a reply as an `.ics` file: one all-day event per person on the day their next follow-up or final nudge is due (overdue ones on today), with a 9am alert. Open it to add it to Apple Calendar or Outlook, or import it in Google Calendar (Settings → Import & export). Exporting again updates the same events instead of duplicating them.
   - **Guess…** (next to the email field when adding or editing a contact) suggests likely addresses such as `first.last@`, `flast@` and `first@` for the company's domain. If you already have contacts at that company, it reuses their domain and puts their format first; otherwise it guesses the domain from the company name for you to check. Works offline: nothing is looked up or sent.
   - **Import / Paste** directly from Excel/Google Sheets/CSV, or LinkedIn's `Connections.csv` export (Settings → Data privacy → Get a copy of your data → Connections), with automatic duplicate skipping, column sorting, **Undo ↩ (`Ctrl+Z`)**, and easy unselection (**`Clear`**, click empty space, `Escape`, or right-click).
 - **Templates Tab & Multiple CVs**:
-  - Manage multiple templates (`email_template.txt`, `templates/founder_eng.txt`, `templates/internship.txt`, `templates/full_time.txt`, `templates/follow_up.txt`, plus your own).
+  - Manage multiple templates (`email_template.txt`, `templates/founder_eng.txt`, `templates/internship.txt`, `templates/full_time.txt`, `templates/follow_up.txt`, `templates/final_nudge.txt`, plus your own).
   - Clickable placeholder chips (`{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`) and `[[option A|option B]]` phrasing variations with a **Shuffle** preview button.
   - **Per-template PDF overrides (`PDF ▾`)**: attach a different CV PDF per template (e.g. a startup CV for `Founder Eng` and a standard CV for `Default`, or `No PDF`), stored locally in `template_pdfs.json` (gitignored) — works automatically with **`Auto-match by title`** batches.
   - Live readability, word count, spam hints, UK/US spelling check with 1-click **`resume → CV`** swap, and Gmail-style `multipart/alternative` (`text/plain` + clean sans-serif `text/html`) rendering across Gmail, Outlook, Proton Mail, and Apple Mail.
@@ -214,7 +215,8 @@ One `KEY=value` per line. Blank lines and lines starting with `#` are ignored; v
 | `RESUME_PATH` | Default PDF to attach (relative to the data folder, or absolute) | `resume.pdf` |
 | `DEFAULT_ROLE` | Used for `{role}` when a contact's role is blank | `jobs or internships` |
 | `DAILY_LIMIT`, `MIN_DELAY_SECONDS`, `MAX_DELAY_SECONDS` | Sending limits | `30`, `25`, `60` |
-| `FOLLOWUP_DAYS` | Days before an unanswered contact shows *Follow up* | `7` |
+| `FOLLOWUP_DAYS` | Days after the first email before an unanswered contact is due a follow-up | `7` |
+| `FINAL_NUDGE_DAYS` | Days after the follow-up before the final nudge (`0` = no final nudge) | `7` |
 | `SIGNATURE_GITHUB`, `SIGNATURE_LINKEDIN`, `SIGNATURE_PORTFOLIO` | Links used in `{signature}` | — |
 | `UI_THEME` | `light` or `dark` | `light` |
 | `USER_FIELD` | Wizard field profile (`stem`, `finance`, `business`, `creative`, `healthcare`, `other`) | `stem` |
@@ -253,7 +255,7 @@ Append-only, one row per attempt, columns `timestamp,date,email,name,company,rol
 - Line 1 must be `Subject: ...`; the body starts after it (one blank line after the subject is optional).
 - Placeholders: `{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`. Write `{{` and `}}` for literal braces.
 - Variations: `[[option A|option B|option C]]` picks one option at random per email. Options can contain placeholders; blocks can't be nested.
-- A file name containing `follow` (e.g. `follow_up.txt`) marks it as a follow-up template, which skips the PDF by default.
+- A file name containing `follow` (e.g. `follow_up.txt`) marks it as a follow-up template, which skips the PDF by default. One containing `nudge` (e.g. `final_nudge.txt`) is the final nudge, the last email of a sequence.
 
 ### `template_pdfs.json` (per-template PDFs)
 

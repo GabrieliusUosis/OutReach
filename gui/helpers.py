@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import send_emails as core
+import sequence
 from welcome_wizard import APP_NAME
 
 from gui.constants import HEADER_ALIASES, MANAGED_ENV_KEYS, TEMPLATES_DIR_NAME
@@ -373,6 +374,7 @@ def write_env_file(env_path: Path, data: dict[str, str]) -> None:
             f"MIN_DELAY_SECONDS={format_env_value(data.get('MIN_DELAY_SECONDS', str(int(core.DEFAULT_MIN_DELAY))))}",
             f"MAX_DELAY_SECONDS={format_env_value(data.get('MAX_DELAY_SECONDS', str(int(core.DEFAULT_MAX_DELAY))))}",
             f"FOLLOWUP_DAYS={format_env_value(data.get('FOLLOWUP_DAYS', str(core.DEFAULT_FOLLOWUP_DAYS)))}",
+            f"FINAL_NUDGE_DAYS={format_env_value(data.get('FINAL_NUDGE_DAYS', str(sequence.DEFAULT_FINAL_NUDGE_DAYS)))}",
             f"SIGNATURE_GITHUB={format_env_value(data.get('SIGNATURE_GITHUB', ''))}",
             f"SIGNATURE_LINKEDIN={format_env_value(data.get('SIGNATURE_LINKEDIN', ''))}",
             f"SIGNATURE_PORTFOLIO={format_env_value(data.get('SIGNATURE_PORTFOLIO', ''))}",

@@ -8,36 +8,45 @@ from pathlib import Path
 from tkinter import filedialog, messagebox
 
 import send_emails as core
+import sequence
 from backup import create_backup, default_backup_name
-from calendar_export import build_ics, follow_ups
+from calendar_export import FollowUp, build_ics
 from gui.helpers import open_local_file, open_local_folder, reveal_in_file_manager
 
 
 class DataToolsMixin:
     """Open Data Folder, Back Up Data and Add to Calendar. Mixed into OutreachApp (see app.py)."""
 
-    def _waiting_for_reply(self) -> list[tuple[str, str, str, dt.datetime]]:
-        """(name, email, company, last sent) for everyone emailed who hasn't replied or moved to a stage."""
+    def _sequence_reminders(self) -> list[FollowUp]:
+        """The next follow-up or final nudge for everyone emailed who hasn't replied, soonest first.
+
+        Contacts who have had every email in the sequence (or replied, or moved to a stage) get none.
+        """
         c = self.csv_col_map
         seen: set[str] = set()
-        waiting = []
+        reminders = []
         for idx, row in enumerate(self.csv_rows):
             if not any(v.strip() for v in row.values()):
                 continue
             bucket, _, _, sent_at = self._row_status_info(idx, seen)
             when = core.parse_sent_datetime(sent_at)
             email = row[c["email"]].strip()
-            if bucket in ("Sent", "Follow-up") and when is not None and email:
-                waiting.append((row[c["name"]].strip() or email, email, row[c["company"]].strip(), when))
-        return waiting
+            if bucket not in ("Sent", "Follow-up") or when is None or not email:
+                continue
+            step = self._sequence_status(email, core.normalize_status(row[c["status"]]), sent_at)
+            if step.next_step is None or step.due is None:
+                continue
+            name = row[c["name"]].strip() or email
+            reminders.append(FollowUp(name, email, row[c["company"]].strip(), when, step.due, sequence.DUE_BADGES[step.next_step]))
+        return sorted(reminders, key=lambda f: (f.due, f.name.lower()))
 
     def export_followup_calendar(self) -> None:
         """The Add to Calendar button: save follow-up reminders as an .ics file."""
-        reminders = follow_ups(self._waiting_for_reply(), self._safe_followup_days())
+        reminders = self._sequence_reminders()
         if not reminders:
             messagebox.showinfo(
                 "Nothing to Remind You About",
-                "Nobody is waiting on a follow-up: everyone you've emailed has replied or been given a stage.",
+                "Nobody is waiting on a follow-up: everyone you've emailed has replied, been given a stage, or had every email in the sequence.",
                 parent=self.root,
             )
             return

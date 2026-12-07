@@ -472,8 +472,9 @@ def is_valid_email(address: str) -> bool:
 
 
 def is_followup_template_path(path: Path) -> bool:
-    """Return True if a template filename represents a follow-up email."""
-    return "follow" in path.stem.lower()
+    """Return True if a template filename represents a follow-up email (a follow-up or final nudge)."""
+    stem = path.stem.lower()
+    return "follow" in stem or "nudge" in stem
 
 
 def check_email_typo(address: str) -> str | None:

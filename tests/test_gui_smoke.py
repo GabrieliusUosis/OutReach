@@ -559,6 +559,87 @@ class DesktopAppSmokeTest(unittest.TestCase):
         start.assert_not_called()
         self.assertFalse(app.schedule_path.exists())
 
+    def test_followup_sequence(self):
+        app = self.app
+        c = app.csv_col_map
+        self.addCleanup(self._restore_snapshot, app._snapshot_csv())
+        self.addCleanup(lambda: app.log_path.unlink(missing_ok=True))
+        prev_tpl, prev_attach = app.template_path, app.var_attach_resume.get()
+        self.addCleanup(self._restore_template, prev_tpl, prev_attach)
+        app.var_followup_days.set("7")
+        app.var_final_nudge_days.set("7")
+
+        def ago(days):
+            return (dt.datetime.now() - dt.timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+
+        first, second = app.csv_rows[0], app.csv_rows[1]
+        a, b = first[c["email"]], second[c["email"]] = "sam@monzo.com", "aisha@starlingbank.com"
+        # First contact: emailed 20 days ago and followed up 8 days ago. Second: emailed 3 days ago.
+        app.log_path.write_text(
+            "timestamp,date,email,status\n"
+            f"{ago(20)},{ago(20)[:10]},{a},sent\n{ago(8)},{ago(8)[:10]},{a},sent\n{ago(3)},{ago(3)[:10]},{b},sent\n",
+            encoding="utf-8",
+        )
+        first[c["status"]], first[c["sent_at"]] = "sent", ago(8)
+        second[c["status"]], second[c["sent_at"]] = "sent", ago(3)
+        app.refresh_all_indicators()
+        self.assertEqual(self.badge("0"), "Final nudge (8d)")
+        self.assertEqual(self.badge("1"), "✓ Sent")
+        self.assertEqual(app._due_followup_indices(), [0])
+
+        app.var_final_nudge_days.set("0")  # no final nudge: the first contact's sequence is over
+        self.root.update()
+        self.assertEqual(self.badge("0"), "Sequence done")
+        self.assertEqual(app._due_followup_indices(), [])
+        app.var_final_nudge_days.set("7")
+        self.root.update()
+
+        # Both due: one for a follow-up, one for the final nudge.
+        second[c["sent_at"]] = ago(10)
+        app.refresh_all_indicators()
+        self.assertEqual(self.badge("1"), "Follow up (10d)")
+        with mock.patch.object(app, "_should_check_before_followups", return_value=False), \
+                mock.patch.object(app, "_show_toast") as toast:
+            self.assertEqual(app.queue_due_followups(), 2)
+        self.assertEqual(app.template_path.name, "follow_up.txt")
+        self.assertEqual(app.selected_send_indices, {0, 1})
+        self.assertFalse(app.var_attach_resume.get())
+        self.assertIn("1 get the final nudge", toast.call_args.kwargs["subtitle"])
+
+        # Each contact gets the template for their step.
+        shown = {}
+
+        class FakeConfirm:
+            def __init__(self, *args, **kwargs):
+                shown.update(kwargs)
+                self.confirmed = False
+
+        with mock.patch("gui.tasks.core.require_credentials"), mock.patch("gui.tasks.ConfirmSendDialog", FakeConfirm), \
+                mock.patch.object(app, "_confirm_send_time", return_value="send"), \
+                mock.patch.object(app, "_drop_undeliverable", side_effect=lambda recs: recs), \
+                mock.patch.object(app.root, "wait_window"), mock.patch("gui.tasks.messagebox") as box:
+            app.start_live_send()
+        self.assertEqual(box.mock_calls, [])
+        by_email = {rec.email: (subject, tpl) for (rec, subject, _), tpl in zip(shown["rendered_items"], shown["item_templates"])}
+        self.assertEqual(by_email[a][1], "Final Nudge")
+        self.assertEqual(by_email[b][1], "Follow Up")
+        self.assertEqual(shown["template_label"], "1 Final Nudge · 1 Follow Up")
+        self.assertIsNone(shown["safety_warnings"])  # the starters don't promise a PDF that isn't attached
+        self.assertNotEqual(by_email[a][0].split(":")[0], by_email[b][0].split(":")[0])
+
+        # Once the final nudge has gone, the sequence is over.
+        with app.log_path.open("a", encoding="utf-8") as log:
+            log.write(f"{ago(0)},{ago(0)[:10]},{a},sent\n")
+        first[c["sent_at"]] = ago(0)
+        app.refresh_all_indicators()
+        self.assertEqual(self.badge("0"), "Sequence done")
+
+    def _restore_template(self, path, attach):
+        self.app.template_path = path
+        self.app._refresh_template_selector()
+        self.app.load_template_into_editor(silent_missing=True)
+        self.app.var_attach_resume.set(attach)
+
     def _restore_snapshot(self, snap):
         app = self.app
         app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap

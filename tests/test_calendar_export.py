@@ -3,7 +3,7 @@
 import datetime as dt
 import unittest
 
-from calendar_export import build_ics, event_uid, follow_ups
+from calendar_export import FollowUp, build_ics, event_uid, follow_ups
 
 NOW = dt.datetime(2026, 12, 9, 14, 30)  # Wednesday afternoon
 
@@ -75,6 +75,13 @@ class FollowUpTests(unittest.TestCase):
         self.assertIn("(Café\\, Ltd)", summary)
         description = next(line for line in unfold(ics).split("\r\n") if line.startswith("DESCRIPTION:You"))
         self.assertIn("\\nOpen OutReach", description)
+
+    def test_final_nudge_title(self):
+        item = FollowUp("Priya Shah", "priya@beta.io", "Beta", dt.datetime(2026, 12, 7, 10, 0), dt.date(2026, 12, 14), "Final nudge")
+        ics = unfold(build_ics([item], now=NOW))
+        self.assertIn("SUMMARY:Final nudge: Priya Shah (Beta)", ics)
+        self.assertIn("DESCRIPTION:Final nudge: Priya Shah (Beta)", ics)  # the alert
+        self.assertIn(event_uid("priya@beta.io"), ics)  # same event as their follow-up reminder: replaced, not added
 
     def test_nobody_waiting(self):
         self.assertEqual(follow_ups([], 7), [])

@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox
 
 import send_emails as core
+import sequence
 
 from gui.constants import DEFAULT_COLUMNS, GREETING_OPTIONS, TEMPLATES_DIR_NAME
 from gui.dialogs import OutlookSetupGuideDialog, TemplateNameDialog
@@ -230,6 +231,7 @@ class WorkspaceMixin:
         self.var_send_min_delay.set(min_d)
         self.var_send_max_delay.set(max_d)
         self.var_followup_days.set(self.env_data.get("FOLLOWUP_DAYS", str(core.DEFAULT_FOLLOWUP_DAYS)))
+        self.var_final_nudge_days.set(self.env_data.get("FINAL_NUDGE_DAYS", str(sequence.DEFAULT_FINAL_NUDGE_DAYS)))
         auto_replies = self.env_data.get("AUTO_CHECK_REPLIES", "true").strip().lower()
         self.var_auto_check_replies.set(auto_replies not in ("false", "0", "no", "off"))
         warn_hours = self.env_data.get("WARN_OUTSIDE_WORK_HOURS", "true").strip().lower()
@@ -263,6 +265,17 @@ class WorkspaceMixin:
             return v if v >= 1 else core.DEFAULT_FOLLOWUP_DAYS
         except ValueError:
             return core.DEFAULT_FOLLOWUP_DAYS
+
+    def _safe_final_nudge_days(self) -> int:
+        """Days after the follow-up before the final nudge; 0 turns the final nudge off."""
+        try:
+            v = int(self.var_final_nudge_days.get().strip())
+            return v if v >= 0 else sequence.DEFAULT_FINAL_NUDGE_DAYS
+        except ValueError:
+            return sequence.DEFAULT_FINAL_NUDGE_DAYS
+
+    def _sequence(self) -> sequence.Sequence:
+        return sequence.Sequence(self._safe_followup_days(), self._safe_final_nudge_days())
 
     def _safe_delays(self) -> tuple[float, float]:
         try:
@@ -375,6 +388,7 @@ class WorkspaceMixin:
             "MIN_DELAY_SECONDS": f"{cfg.min_delay:g}",
             "MAX_DELAY_SECONDS": f"{cfg.max_delay:g}",
             "FOLLOWUP_DAYS": str(self._safe_followup_days()),
+            "FINAL_NUDGE_DAYS": str(self._safe_final_nudge_days()),
             "SIGNATURE_GITHUB": cfg.signature_github,
             "SIGNATURE_LINKEDIN": cfg.signature_linkedin,
             "SIGNATURE_PORTFOLIO": cfg.signature_portfolio,
@@ -647,7 +661,8 @@ class WorkspaceMixin:
             self.settings_limit_hint.configure(text="Warning: >100 cold emails/day increases spam-filter risk.", fg=t["warn"])
         else:
             self.settings_limit_hint.configure(
-                text="Recommended: 20–40 emails/day with 25–60s random delays. Follow-up badge highlights non-replied sends after N days.",
+                text="Recommended: 20–40 emails/day with 25–60s random delays. Follow-ups: one after the first email, "
+                "then an optional final nudge (0 days = none), stopping as soon as someone replies.",
                 fg=t["text_muted"],
             )
 
@@ -662,6 +677,7 @@ class WorkspaceMixin:
     def reload_sent_log(self) -> None:
         today_str = dt.datetime.now().strftime("%Y-%m-%d")
         self.logged_sent_emails, self.sent_today, self.latest_sent_map = core.load_sent_log_details(self.log_path, today_str)
+        self.sent_counts = sequence.sent_counts(self.log_path)
 
     def load_csv(self, *, silent_missing: bool = False) -> None:
         self.reload_sent_log()

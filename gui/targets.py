@@ -5,8 +5,10 @@ from __future__ import annotations
 import datetime as dt
 import random
 from pathlib import Path
+from typing import Callable
 
 import send_emails as core
+import sequence
 
 from gui.constants import TEMPLATES_DIR_NAME
 from gui.helpers import is_founder_or_eng_title, prettify_template_stem
@@ -115,16 +117,34 @@ class TargetsMixin:
     def _count_followup_due(self) -> int:
         return len(self._due_followup_indices())
 
-    def _find_followup_template_path(self) -> Path | None:
-        preferred = (self.base_dir / TEMPLATES_DIR_NAME / "follow_up.txt").resolve()
+    def _find_step_template_path(self, preferred_name: str, matches: Callable[[Path], bool]) -> Path | None:
+        preferred = (self.base_dir / TEMPLATES_DIR_NAME / preferred_name).resolve()
         if preferred.is_file():
             return preferred
         tpl_dir = self.base_dir / TEMPLATES_DIR_NAME
         if tpl_dir.is_dir():
             for p in sorted(tpl_dir.glob("*.txt")):
-                if core.is_followup_template_path(p):
+                if matches(p):
                     return p.resolve()
         return None
+
+    def _find_followup_template_path(self) -> Path | None:
+        return self._find_step_template_path(
+            "follow_up.txt", lambda p: core.is_followup_template_path(p) and not sequence.is_final_nudge_template_path(p)
+        )
+
+    def _find_final_nudge_template_path(self) -> Path | None:
+        return self._find_step_template_path("final_nudge.txt", sequence.is_final_nudge_template_path)
+
+    def _due_steps(self, indices: list[int]) -> list[int | None]:
+        """The sequence step each due row is waiting for (sequence.FOLLOW_UP or sequence.FINAL_NUDGE)."""
+        c = self.csv_col_map
+        steps: list[int | None] = []
+        for idx in indices:
+            row = self.csv_rows[idx]
+            status = core.normalize_status(row[c["status"]])
+            steps.append(self._sequence_status(row[c["email"]].strip(), status, self._effective_sent_at(row)).next_step)
+        return steps
 
     def queue_due_followups(self) -> int:
         """1-click: select all due follow-ups, load Follow Up template, and skip PDF attach."""
@@ -139,7 +159,15 @@ class TargetsMixin:
             self._show_toast("No follow-ups due", subtitle="No unanswered sent contacts have passed your follow-up window.", kind="warn")
             return 0
 
-        fup_tpl = self._find_followup_template_path()
+        steps = self._due_steps(due)
+        nudges = steps.count(sequence.FINAL_NUDGE)
+        # Open the follow-up template unless every due contact is on the final nudge; the send step
+        # picks the right template for each contact either way.
+        fup_tpl = None
+        if nudges == len(due):
+            fup_tpl = self._find_final_nudge_template_path()
+        if fup_tpl is None:
+            fup_tpl = self._find_followup_template_path()
         switched_tpl = False
         if fup_tpl is not None and fup_tpl != self.template_path.resolve():
             if not self._maybe_save_dirty_template(action_text="switching to Follow Up template"):
@@ -161,7 +189,11 @@ class TargetsMixin:
         self.refresh_all_indicators()
         self.update_live_preview()
         self.show_view("send")
-        extra = " · Follow Up template loaded" if switched_tpl else ""
+        extra = f" · {core.template_label(fup_tpl)} template loaded" if switched_tpl and fup_tpl is not None else ""
+        if nudges and nudges < len(due):
+            extra += f" · {nudges} get the final nudge"
+        elif nudges:
+            extra += " · all on the final nudge"
         self._show_toast(
             f"✓ Queued {len(due)} due follow-up(s)",
             subtitle=f"PDF attach auto-unchecked{extra}.",
@@ -549,7 +581,7 @@ class TargetsMixin:
                 tips.append("Tip: weekday daytime sends usually get higher replies")
 
             fdr_path = self._find_founder_template_path()
-            is_followup_tpl = "follow" in self.template_path.stem.lower()
+            is_followup_tpl = core.is_followup_template_path(self.template_path)
             if self.var_auto_template.get() and fdr_path is not None and not is_followup_tpl:
                 rec_lbl = self._recruiter_template_label_for_auto()
                 fdr_lbl = prettify_template_stem(fdr_path.stem)

@@ -40,7 +40,7 @@ jobs:
           sudo apt-get install -y libtk8.6 libtcl8.6 xvfb
 
       - name: Compile every module
-        run: python -m compileall -q app.py send_emails.py mail_providers.py reply_check.py update_check.py version.py backup.py stats.py calendar_export.py email_guess.py domain_check.py schedule.py welcome_wizard.py gui tests
+        run: python -m compileall -q app.py send_emails.py mail_providers.py reply_check.py update_check.py version.py backup.py stats.py calendar_export.py email_guess.py domain_check.py schedule.py sequence.py welcome_wizard.py gui tests
 
       - name: Run tests
         run: |

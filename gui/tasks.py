@@ -19,6 +19,7 @@ except ImportError:
 import domain_check
 import schedule
 import send_emails as core
+import sequence
 
 from gui.constants import TEMPLATES_DIR_NAME
 from gui.dialogs import ChoiceDialog, ConfirmSendDialog, ScheduleDialog
@@ -124,7 +125,7 @@ class TasksMixin:
         active_lbl = "Default" if active_lbl_raw.startswith("Default (") else active_lbl_raw
         fdr_path = self._find_founder_template_path()
 
-        if not self.var_auto_template.get() or fdr_path is None or "follow" in active_res.stem.lower():
+        if not self.var_auto_template.get() or fdr_path is None or core.is_followup_template_path(active_res):
             return (editor_subject, editor_body), active_lbl, None, None
 
         fdr_lbl = prettify_template_stem(fdr_path.stem)
@@ -139,6 +140,25 @@ class TasksMixin:
         fdr_subj, fdr_body = core.load_template(fdr_path)
         core.validate_template_syntax(fdr_subj, fdr_body)
         return (editor_subject, editor_body), active_lbl, (fdr_subj, fdr_body), fdr_lbl
+
+    def _sequence_step_templates(self, editor_subject: str, editor_body: str) -> dict[int, tuple[str, str, str, Path]]:
+        """With a follow-up or final-nudge template open, the template each sequence step uses.
+
+        The open template (with any unsaved edits) covers its own step; the other step's template is read
+        from disk, so one batch can mix follow-ups and final nudges. Empty for any other template.
+        """
+        active = self.template_path.resolve()
+        if not core.is_followup_template_path(active):
+            return {}
+        nudge_open = sequence.is_final_nudge_template_path(active)
+        active_step, other_step = (sequence.FINAL_NUDGE, sequence.FOLLOW_UP) if nudge_open else (sequence.FOLLOW_UP, sequence.FINAL_NUDGE)
+        steps = {active_step: (editor_subject, editor_body, core.template_label(active), active)}
+        other = self._find_followup_template_path() if nudge_open else self._find_final_nudge_template_path()
+        if other is not None and other != active:
+            subj, body = core.load_template(other)
+            core.validate_template_syntax(subj, body)
+            steps[other_step] = (subj, body, core.template_label(other), other)
+        return steps
 
     def _maybe_save_dirty_template(self, *, action_text: str = "sending") -> bool:
         if not self.template_dirty:
@@ -620,8 +640,17 @@ class TasksMixin:
             return
 
         auto_active = fdr_pair is not None and fdr_label is not None and fdr_tpl_path is not None
+        try:
+            step_tpls = self._sequence_step_templates(subject_tpl, body_tpl) if fup_emails else {}
+        except (ValueError, FileNotFoundError) as exc:
+            messagebox.showerror("Template Error", str(exc), parent=self.root)
+            return
 
         def pick_tpl(rec: core.RecruiterRow) -> tuple[str, str, str, Path]:
+            if step_tpls and rec.email.lower() in fup_emails:
+                step = self._sequence_status(rec.email, core.normalize_status(rec.status), rec.sent_at).next_step
+                if step in step_tpls:
+                    return step_tpls[step]
             if auto_active and is_founder_or_eng_title(rec.title):
                 assert fdr_pair is not None and fdr_label is not None and fdr_tpl_path is not None
                 return fdr_pair[0], fdr_pair[1], fdr_label, fdr_tpl_path
@@ -655,6 +684,8 @@ class TasksMixin:
             messagebox.showerror("Cannot Start Send", str(exc), parent=self.root)
             return
 
+        mixed_steps = len(set(item_templates)) > 1  # e.g. follow-ups and final nudges in one batch
+        per_item_templates = auto_active or mixed_steps
         unique_att_labels = list(dict.fromkeys(st for _, _, st in item_pdfs))
         resume_status = unique_att_labels[0] if len(unique_att_labels) == 1 else f"Mixed ({len(unique_att_labels)} PDF settings — see preview)"
         item_att_labels = [st for _, _, st in item_pdfs]
@@ -666,6 +697,7 @@ class TasksMixin:
             "[[" in rec_pair[0]
             or "[[" in rec_pair[1]
             or (fdr_pair is not None and ("[[" in fdr_pair[0] or "[[" in fdr_pair[1]))
+            or any("[[" in st or "[[" in bt for st, bt, _, _ in step_tpls.values())
         )
 
         spec = cfg.provider_spec
@@ -675,6 +707,8 @@ class TasksMixin:
             f_cnt = sum(1 for lbl in item_templates if lbl == fdr_label)
             r_cnt = len(item_templates) - f_cnt
             tpl_label = f"Auto ({r_cnt} {rec_label} · {f_cnt} {fdr_label})"
+        elif mixed_steps:
+            tpl_label = " · ".join(f"{item_templates.count(lbl)} {lbl}" for lbl in dict.fromkeys(item_templates))
         else:
             tpl_label = rec_label
         send_times: list[dt.datetime] = []
@@ -719,7 +753,7 @@ class TasksMixin:
             rendered_items=rendered_items,
             reroll_fn=render_one if has_variations else None,
             followup_emails=fup_emails,
-            item_templates=item_templates if auto_active else None,
+            item_templates=item_templates if per_item_templates else None,
             item_attachments=item_att_labels if len(unique_att_labels) > 1 or any(not x for x in item_has_pdf) else None,
             safety_warnings=safety_warnings or None,
             schedule_text=schedule_text,
@@ -736,7 +770,7 @@ class TasksMixin:
                 body=body,
                 pdf=item_pdfs[i],
                 template_label=template_by_email.get(rec.email.lower(), ""),
-                tag=f" [{item_templates[i]}]" if auto_active and i < len(item_templates) else "",
+                tag=f" [{item_templates[i]}]" if per_item_templates and i < len(item_templates) else "",
                 followup=rec.email.lower() in fup_emails,
             )
             for i, (rec, subj, body) in enumerate(confirmed_items)
