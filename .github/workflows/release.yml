@@ -22,6 +22,13 @@ jobs:
           - os: macos-latest
             label: macOS Apple Silicon
             artifact: OutReach-macos
+            mac_zip: OutReach-macOS.zip
+            mac_arch: arm64
+          - os: macos-15-intel
+            label: macOS Intel
+            artifact: OutReach-macos-intel
+            mac_zip: OutReach-macOS-Intel.zip
+            mac_arch: x86_64
           - os: ubuntu-22.04 # older glibc, so the binary runs on more distros
             label: Linux x86_64
             artifact: OutReach-linux
@@ -80,8 +87,14 @@ jobs:
         run: |
           test -d dist/OutReach.app
           codesign --verify --deep --strict dist/OutReach.app
+          archs=$(lipo -archs dist/OutReach.app/Contents/MacOS/OutReach)
+          echo "Built for: ${archs}"
+          case " ${archs} " in
+            *" ${{ matrix.mac_arch }} "*) ;;
+            *) echo "::error::Expected a ${{ matrix.mac_arch }} build but got: ${archs}"; exit 1 ;;
+          esac
           mkdir -p out
-          ditto -c -k --sequesterRsrc --keepParent dist/OutReach.app out/OutReach-macOS.zip
+          ditto -c -k --sequesterRsrc --keepParent dist/OutReach.app "out/${{ matrix.mac_zip }}"
 
       - name: Package (Linux)
         if: runner.os == 'Linux'
@@ -145,7 +158,7 @@ jobs:
       - name: Write checksums
         run: |
           cd release
-          sha256sum OutReach.exe OutReach-macOS.zip OutReach-linux-x86_64.tar.gz > SHA256SUMS.txt
+          sha256sum OutReach.exe OutReach-macOS.zip OutReach-macOS-Intel.zip OutReach-linux-x86_64.tar.gz > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Create GitHub Release
@@ -163,11 +176,11 @@ jobs:
             2. Double-click **`OutReach.exe`**. *(If Windows SmartScreen warns because the `.exe` is unsigned, click **More info → Run anyway**.)*
             3. On first launch, OutReach creates starter templates and a sample `recruiters.csv` beside the `.exe` and opens the 5-step **Welcome & Setup Wizard**.
 
-            ### macOS 11+ (Apple Silicon M1–M4) — `OutReach-macOS.zip`
-            1. Download and double-click **`OutReach-macOS.zip`**, then drag **`OutReach.app`** into **Applications**.
+            ### macOS 11+ — `OutReach-macOS.zip` (Apple Silicon) or `OutReach-macOS-Intel.zip` (Intel)
+            Not sure which Mac you have? Apple menu → **About This Mac**: *Chip: Apple M…* means Apple Silicon, *Processor: …Intel…* means Intel.
+            1. Download and double-click the zip for your Mac, then drag **`OutReach.app`** into **Applications**.
             2. Open it. Because the app isn't notarised by Apple yet, macOS will say it can't verify the developer: click **Done**, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**. You only need to do this once.
             3. Your templates, contacts and settings live in **`Documents/OutReach`**.
-            *(Intel Mac? Run from source with `python3 app.py` — see the README.)*
 
             ### Linux x86_64 — `OutReach-linux-x86_64.tar.gz`
             1. Extract it into its own folder: `tar -xzf OutReach-linux-x86_64.tar.gz`
@@ -193,5 +206,6 @@ jobs:
             release/OutReach.exe
             release/OutReach.exe.sha256.txt
             release/OutReach-macOS.zip
+            release/OutReach-macOS-Intel.zip
             release/OutReach-linux-x86_64.tar.gz
             release/SHA256SUMS.txt

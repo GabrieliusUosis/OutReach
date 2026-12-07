@@ -32,8 +32,8 @@ No cloud servers, no subscriptions, no accounts, and no tracking. Your contacts,
 3. Double-click **`OutReach.exe`**. *(If Windows SmartScreen warns that the app is unsigned, click **More info → Run anyway**.)*
 4. On first launch, OutReach creates starter templates and a sample `recruiters.csv` beside the `.exe` and walks you through a friendly **5-step Welcome & Setup Wizard**.
 
-### Option 1b: macOS (Apple Silicon) & Linux Apps
-- **Mac (M1–M4, macOS 11+):** download **`OutReach-macOS.zip`** from the [Latest Release](https://github.com/GabrieliusUosis/OutReach/releases/latest), unzip it and drag **`OutReach.app`** into Applications. On first open, if macOS says it can't verify the developer, click **Done**, then **System Settings → Privacy & Security → Open Anyway**. Your files live in `Documents/OutReach`.
+### Option 1b: macOS & Linux Apps
+- **Mac (macOS 11+):** download **`OutReach-macOS.zip`** for Apple Silicon (M1 and later) or **`OutReach-macOS-Intel.zip`** for Intel Macs from the [Latest Release](https://github.com/GabrieliusUosis/OutReach/releases/latest) (not sure which? Apple menu → **About This Mac** shows *Chip: Apple M…* or *Processor: …Intel…*), unzip it and drag **`OutReach.app`** into Applications. On first open, if macOS says it can't verify the developer, click **Done**, then **System Settings → Privacy & Security → Open Anyway**. Your files live in `Documents/OutReach`.
 - **Linux (x86_64, glibc 2.35+):** download **`OutReach-linux-x86_64.tar.gz`**, extract it into its own folder with `tar -xzf OutReach-linux-x86_64.tar.gz`, then run `./OutReach`.
 
 ### Option 2: Run from Source (Python 3.12+)
