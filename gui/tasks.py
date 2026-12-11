@@ -17,6 +17,7 @@ except ImportError:
     winsound = None  # type: ignore[assignment]
 
 import domain_check
+import jobs
 import schedule
 import send_emails as core
 import sequence
@@ -344,10 +345,17 @@ class TasksMixin:
         warnings: list[str] = []
         placeholder_seen: set[str] = set()
         forgot_attach_count = 0
+        deadline_col = self.csv_col_map.get(jobs.DEADLINE)
+        today = dt.date.today()
+        closed: list[str] = []
         for idx, (rec, subj, body) in enumerate(items):
             tw = core.check_email_typo(rec.email)
             if tw:
                 warnings.append(f"{rec.name}: {tw}")
+            if deadline_col and 0 <= rec.row_index < len(self.csv_rows):
+                day = jobs.parse_deadline(self.csv_rows[rec.row_index].get(deadline_col) or "")
+                if day is not None and jobs.has_closed(day, today):
+                    closed.append(f"{rec.name} ({jobs.short_day(day, today)})")
             for ph in core.find_unfilled_placeholders(subj, body):
                 key = ph.lower()
                 if key not in placeholder_seen:
@@ -360,6 +368,9 @@ class TasksMixin:
             warnings.append(
                 f"{forgot_attach_count} email(s) mention an attachment / attached CV, but no PDF will be attached."
             )
+        if closed:
+            more = f" and {len(closed) - 4} more" if len(closed) > 4 else ""
+            warnings.append(f"The application deadline has passed for: {', '.join(closed[:4])}{more}.")
         return warnings
 
     def _ask_choice(self, title: str, heading: str, message: str, choices: list[tuple[str, str, str]]) -> str | None:

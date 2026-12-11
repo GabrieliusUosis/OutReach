@@ -224,6 +224,8 @@ HEADER_ALIASES = {
     "role": {"role", "target role", "position", "job", "internship", "opportunity"},
     "linkedin": {"linkedin", "linkedin url", "linkedin profile", "profile", "profile url", "url"},
     "notes": {"notes", "note", "comment", "comments", "memo", "details"},
+    "job_link": {"job link", "job url", "job posting", "posting", "posting url", "job ad", "application link", "apply link", "careers link"},
+    "deadline": {"deadline", "application deadline", "closing date", "closes", "apply by", "due date"},
 }
 
 

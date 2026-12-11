@@ -1,4 +1,5 @@
-"""Saving data out of OutReach: the data folder, a backup zip, and follow-up reminders for a calendar."""
+"""Saving data out of OutReach: the data folder, a backup zip, and reminders (follow-ups and
+application deadlines) for a calendar."""
 
 from __future__ import annotations
 
@@ -7,10 +8,11 @@ import sys
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
+import jobs
 import send_emails as core
 import sequence
 from backup import create_backup, default_backup_name
-from calendar_export import FollowUp, build_ics
+from calendar_export import Deadline, FollowUp, build_ics
 from gui.helpers import open_local_file, open_local_folder, reveal_in_file_manager
 
 
@@ -40,20 +42,55 @@ class DataToolsMixin:
             reminders.append(FollowUp(name, email, row[c["company"]].strip(), when, step.due, sequence.DUE_BADGES[step.next_step]))
         return sorted(reminders, key=lambda f: (f.due, f.name.lower()))
 
+    def _deadline_reminders(self) -> list[Deadline]:
+        """One reminder per job whose application deadline is today or later, soonest first.
+
+        Contacts at the same company with the same role and deadline share one event. Rows marked
+        skip, rejected or offer are left out: you're done with that job.
+        """
+        c = self.csv_col_map
+        deadline_col = c.get(jobs.DEADLINE)
+        if not deadline_col:
+            return []
+        role_col, link_col = c.get("role"), c.get(jobs.JOB_LINK)
+        today = dt.date.today()
+        jobs_by_key: dict[tuple[str, str, dt.date], dict] = {}
+        for row in self.csv_rows:
+            day = jobs.parse_deadline(row.get(deadline_col) or "")
+            if day is None or day < today:
+                continue
+            if core.normalize_status(row.get(c["status"])) in ("skip", "rejected", "offer"):
+                continue
+            company = (row.get(c["company"]) or "").strip()
+            role = (row.get(role_col) or "").strip() if role_col else ""
+            key = (" ".join(company.lower().split()), " ".join(role.lower().split()), day)
+            job = jobs_by_key.setdefault(key, {"company": company, "role": role, "day": day, "link": "", "contacts": []})
+            link = (row.get(link_col) or "").strip() if link_col else ""
+            job["link"] = job["link"] or link
+            name = (row.get(c["name"]) or "").strip()
+            if name and name not in job["contacts"]:
+                job["contacts"].append(name)
+        items = [
+            Deadline(j["company"], j["role"], j["day"], j["link"], tuple(j["contacts"])) for j in jobs_by_key.values()
+        ]
+        return sorted(items, key=lambda d: (d.day, d.company.lower()))
+
     def export_followup_calendar(self) -> None:
-        """The Add to Calendar button: save follow-up reminders as an .ics file."""
+        """The Add to Calendar button: save follow-up reminders and application deadlines as an .ics file."""
         reminders = self._sequence_reminders()
-        if not reminders:
+        deadlines = self._deadline_reminders()
+        if not reminders and not deadlines:
             messagebox.showinfo(
                 "Nothing to Remind You About",
-                "Nobody is waiting on a follow-up: everyone you've emailed has replied, been given a stage, or had every email in the sequence.",
+                "Nobody is waiting on a follow-up: everyone you've emailed has replied, been given a stage, or had every email in the sequence.\n\n"
+                "No application deadlines are coming up either (add one with Edit Recruiter).",
                 parent=self.root,
             )
             return
         start = Path.home() / "Downloads"
         chosen = filedialog.asksaveasfilename(
             parent=self.root,
-            title="Save Follow-up Reminders",
+            title="Save Reminders",
             initialdir=str(start if start.is_dir() else Path.home()),
             initialfile="OutReach-follow-ups.ics",
             defaultextension=".ics",
@@ -63,19 +100,26 @@ class DataToolsMixin:
             return
         dest = Path(chosen)
         try:
-            dest.write_text(build_ics(reminders), encoding="utf-8", newline="")
+            dest.write_text(build_ics(reminders, deadlines=deadlines), encoding="utf-8", newline="")
         except OSError as exc:
             messagebox.showerror("Couldn't Save Calendar File", str(exc), parent=self.root)
             return
 
         overdue = sum(1 for r in reminders if r.due < dt.date.today())
-        n = len(reminders)
-        self._set_status(f"Saved {n} follow-up reminder(s) to {dest}", self.theme["success"])
-        lines = [f"Saved {n} follow-up reminder{'s' if n != 1 else ''}: one per person, on the day it's due, with a 9am alert."]
-        if overdue == 1:
-            lines.append("1 is already overdue, so it goes on today.")
-        elif overdue:
-            lines.append(f"{overdue} are already overdue, so they go on today.")
+        n, d = len(reminders), len(deadlines)
+        self._set_status(f"Saved {n} follow-up reminder(s) and {d} deadline(s) to {dest}", self.theme["success"])
+        lines = []
+        if n:
+            lines.append(f"Saved {n} follow-up reminder{'s' if n != 1 else ''}: one per person, on the day it's due, with a 9am alert.")
+            if overdue == 1:
+                lines.append("1 is already overdue, so it goes on today.")
+            elif overdue:
+                lines.append(f"{overdue} are already overdue, so they go on today.")
+        if d:
+            lines.append(
+                f"Saved {d} application deadline{'s' if d != 1 else ''}: one per job, on the day applications close, "
+                "with an alert at 9am two days before."
+            )
         lines += [
             "",
             "Open the file to add it to Apple Calendar or Outlook. For Google Calendar, use Settings → Import & export.",

@@ -66,6 +66,7 @@ class PasteContactsTests(unittest.TestCase):
         self.assertEqual(records[0], {
             "name": "Amie Box", "email": "amie@acme.com", "company": "Acme",
             "title": "Campus Recruiter", "role": "", "linkedin": "", "notes": "met at fair",
+            "job_link": "", "deadline": "",
         })
         # A blank email is kept: the contact shows as "No Email" until one is added.
         self.assertEqual((records[1]["name"], records[1]["email"]), ("No Email", ""))
@@ -131,6 +132,8 @@ class LinkedInImportTests(unittest.TestCase):
             "role": "",
             "linkedin": "https://www.linkedin.com/in/priya-shah",
             "notes": "",
+            "job_link": "",
+            "deadline": "",
         })
 
     def test_contacts_without_email_are_kept(self):

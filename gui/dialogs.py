@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import email_guess
+import jobs
 import schedule
 import send_emails as core
 
@@ -129,6 +130,8 @@ class RecruiterDialog(tk.Toplevel):
             "role": tk.StringVar(value=init.get("role", "")),
             "linkedin": tk.StringVar(value=init.get("linkedin", "")),
             "status": tk.StringVar(value=init.get("status", "")),
+            jobs.JOB_LINK: tk.StringVar(value=init.get(jobs.JOB_LINK, "")),
+            jobs.DEADLINE: tk.StringVar(value=init.get(jobs.DEADLINE, "")),
         }
 
         fields = [
@@ -160,6 +163,24 @@ class RecruiterDialog(tk.Toplevel):
                 entry.pack(fill="x", ipady=s(3))
             if first_entry is None:
                 first_entry = entry
+
+        # The job they're hiring for: its posting and when applications close.
+        job_row = tk.Frame(container, bg=theme["surface"])
+        job_row.pack(fill="x", pady=(0, s(8)))
+        job_row.columnconfigure(0, weight=3)
+        job_row.columnconfigure(1, weight=2)
+        for col, (label_text, key, hint) in enumerate((
+            ("Job Posting Link (optional)", jobs.JOB_LINK, ""),
+            ("Application Deadline", jobs.DEADLINE, "e.g. 31/01/2027"),
+        )):
+            cell = tk.Frame(job_row, bg=theme["surface"])
+            cell.grid(row=0, column=col, sticky="ew", padx=(0, s(6)) if col == 0 else (s(6), 0))
+            hdr = tk.Frame(cell, bg=theme["surface"])
+            hdr.pack(fill="x", pady=(0, 2))
+            tk.Label(hdr, text=label_text, bg=theme["surface"], fg=theme["text"], font=(ui_font, 9, "bold")).pack(side="left")
+            if hint:
+                tk.Label(hdr, text=hint, bg=theme["surface"], fg=theme["text_muted"], font=(ui_font, 8)).pack(side="right")
+            ttk.Entry(cell, textvariable=self.vars[key], width=16, font=(ui_font, 9)).pack(fill="x", ipady=s(3))
 
         # The CSV's own columns ({event}, {referrer}...), two to a line; more than six stay in the CSV.
         extra = dict(extra_fields or {})
@@ -281,6 +302,20 @@ class RecruiterDialog(tk.Toplevel):
                 self.error_lbl.configure(text=str(exc))
                 return
 
+        job_link = ""
+        job_link_raw = self.vars[jobs.JOB_LINK].get().strip()
+        if job_link_raw:
+            try:
+                job_link = normalize_http_url(job_link_raw)
+            except ValueError as exc:
+                self.error_lbl.configure(text=f"Job posting link: {exc}")
+                return
+        try:
+            deadline = jobs.normalize_deadline(self.vars[jobs.DEADLINE].get())
+        except ValueError as exc:
+            self.error_lbl.configure(text=str(exc))
+            return
+
         self.result = {
             "name": name,
             "email": email,
@@ -290,6 +325,8 @@ class RecruiterDialog(tk.Toplevel):
             "linkedin": linkedin,
             "notes": notes,
             "status": status,
+            jobs.JOB_LINK: job_link,
+            jobs.DEADLINE: deadline,
         }
         self.extra_result = {header: var.get().strip() for header, var in self.extra_vars.items()}
         self.destroy()

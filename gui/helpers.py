@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+import jobs
 import send_emails as core
 import sequence
 import xlsx_reader
@@ -251,6 +252,8 @@ def records_from_rows(rows: list[list[str]]) -> tuple[list[dict[str, str]], int]
         role = get_col("role", 3)
         linkedin_raw = get_col("linkedin", 4)
         notes = get_col("notes", 5)
+        job_link_raw = get_col("job_link", -1) if has_header else ""
+        deadline_raw = get_col("deadline", -1) if has_header else ""
 
         if not name or not company or (email and not core.is_valid_email(email)):
             invalid_count += 1
@@ -263,6 +266,16 @@ def records_from_rows(rows: list[list[str]]) -> tuple[list[dict[str, str]], int]
             except ValueError:
                 linkedin = ""
 
+        job_link = ""
+        if job_link_raw:
+            try:
+                job_link = normalize_http_url(job_link_raw)
+            except ValueError:
+                job_link = ""
+        # Dates are saved as YYYY-MM-DD; one OutReach can't read is kept as typed.
+        deadline_day = jobs.parse_deadline(deadline_raw)
+        deadline = deadline_day.isoformat() if deadline_day else deadline_raw
+
         records.append(
             {
                 "name": name,
@@ -272,6 +285,8 @@ def records_from_rows(rows: list[list[str]]) -> tuple[list[dict[str, str]], int]
                 "role": role,
                 "linkedin": linkedin,
                 "notes": notes,
+                "job_link": job_link,
+                "deadline": deadline,
             }
         )
 

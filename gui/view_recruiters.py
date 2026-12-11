@@ -130,6 +130,7 @@ class RecruitersViewMixin:
             "company": "Company",
             "title": "Their Title",
             "role": "Target Role",
+            "deadline": "Deadline",
             "status": "Status",
             "sent_at": "Sent At",
             "linkedin": "LinkedIn",
@@ -144,6 +145,7 @@ class RecruitersViewMixin:
             ("company", self._s(102), self._s(60)),
             ("title", self._s(130), self._s(65)),
             ("role", self._s(96), self._s(60)),
+            ("deadline", self._s(118), self._s(60)),
             ("status", self._s(102), self._s(70)),
             ("sent_at", self._s(88), self._s(64)),
             ("linkedin", self._s(62), self._s(48)),
@@ -199,6 +201,7 @@ class RecruitersViewMixin:
         self.rec_menu.add_command(label="Reset Status", command=self.reset_selected_status)
         self.rec_menu.add_separator()
         self.rec_menu.add_command(label="Open LinkedIn Profile ↗", command=self.open_selected_linkedin)
+        self.rec_menu.add_command(label="Open Job Posting ↗", command=self.open_selected_job_posting)
         self.rec_menu.add_command(label="Send Selected →", command=self.send_selected_from_table)
         self.rec_menu.add_command(label="Clear Selection  (Esc)", command=self.clear_table_selection)
         self.rec_menu.add_separator()
