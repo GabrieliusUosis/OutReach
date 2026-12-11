@@ -625,7 +625,7 @@ class ScheduleDialog(tk.Toplevel):
 
 
 class BulkImportDialog(tk.Toplevel):
-    """Bulk-paste rows (from Sheets/Excel/CSV) or merge another CSV file, skipping duplicates."""
+    """Bulk-paste rows (from Sheets/Excel/CSV) or merge a CSV or Excel file, skipping duplicates."""
 
     def __init__(
         self,
@@ -676,7 +676,7 @@ class BulkImportDialog(tk.Toplevel):
         tab_bar.pack(fill="x", pady=(0, s(10)))
         self.btn_tab_paste = FlatButton(tab_bar, "Paste Rows (Sheets / Excel / CSV)", lambda: self._set_mode("paste"), theme, variant="primary", font_spec=(ui_font, 8, "bold"), padx=s(12), pady=s(5))
         self.btn_tab_paste.pack(side="left")
-        self.btn_tab_csv = FlatButton(tab_bar, "Merge CSV File…", lambda: self._set_mode("csv"), theme, variant="secondary", font_spec=(ui_font, 8, "bold"), padx=s(12), pady=s(5))
+        self.btn_tab_csv = FlatButton(tab_bar, "Merge CSV / Excel File…", lambda: self._set_mode("csv"), theme, variant="secondary", font_spec=(ui_font, 8, "bold"), padx=s(12), pady=s(5))
         self.btn_tab_csv.pack(side="left", padx=(s(8), 0))
 
         # Paste pane
@@ -717,7 +717,7 @@ class BulkImportDialog(tk.Toplevel):
         pick_row.pack(fill="x", pady=(0, s(8)))
         self.csv_file_lbl = tk.Label(pick_row, text="No file selected yet.", bg=theme["surface_alt"], fg=theme["text_muted"], font=(ui_font, 9), anchor="w")
         self.csv_file_lbl.pack(side="left", fill="x", expand=True)
-        FlatButton(pick_row, "Browse CSV…", self._browse_csv, theme, variant="secondary", font_spec=(ui_font, 8, "bold"), padx=s(10), pady=s(4)).pack(side="right")
+        FlatButton(pick_row, "Browse…", self._browse_csv, theme, variant="secondary", font_spec=(ui_font, 8, "bold"), padx=s(10), pady=s(4)).pack(side="right")
 
         pb = tk.Frame(self.csv_pane, bg=theme["border"], padx=1, pady=1)
         pb.pack(fill="both", expand=True)
@@ -732,7 +732,7 @@ class BulkImportDialog(tk.Toplevel):
         # Summary + buttons
         self.summary_lbl = tk.Label(
             box,
-            text="Paste rows above or choose a CSV file to preview.",
+            text="Paste rows above or choose a CSV or Excel file to preview.",
             bg=theme["surface_alt"],
             fg=theme["text_secondary"],
             font=(ui_font, 9, "bold"),
@@ -776,9 +776,9 @@ class BulkImportDialog(tk.Toplevel):
     def _browse_csv(self) -> None:
         chosen = filedialog.askopenfilename(
             parent=self,
-            title="Select CSV to Merge",
+            title="Select a CSV or Excel File to Merge",
             initialdir=str(self.initial_dir),
-            filetypes=[("CSV files", "*.csv"), ("All files", "*.*")],
+            filetypes=[("Contacts (CSV or Excel)", "*.csv *.xlsx *.xlsm"), ("CSV files", "*.csv"), ("Excel workbooks", "*.xlsx *.xlsm"), ("All files", "*.*")],
         )
         if not chosen:
             return
@@ -786,7 +786,7 @@ class BulkImportDialog(tk.Toplevel):
         try:
             recs, inv = parse_merge_csv(p)
         except Exception as exc:
-            messagebox.showerror("Could Not Read CSV", str(exc), parent=self)
+            messagebox.showerror("Could Not Read File", str(exc), parent=self)
             return
         self._file_records = recs
         self._file_invalid = inv
