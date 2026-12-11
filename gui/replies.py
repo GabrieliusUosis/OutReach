@@ -143,20 +143,29 @@ class RepliesMixin:
         c = self.csv_col_map
         snap = self._snapshot_csv()
         changed = core.mark_replied(self.csv_rows, c, replies)
-        if changed:
+        bounced = core.mark_bounced(self.csv_rows, c, replies)
+        if changed or bounced:
             if self._save_csv_or_warn():
-                self._push_undo(f"Mark {len(changed)} replied (inbox check)", snap)
+                parts = [f"{len(changed)} replied"] if changed else []
+                parts += [f"{len(bounced)} bounced"] if bounced else []
+                self._push_undo(f"Mark {', '.join(parts)} (inbox check)", snap)
             else:
                 self.csv_fieldnames, self.csv_col_map, self.csv_rows = snap
-                changed = []
+                changed, bounced = [], []
             self.refresh_all_indicators()
 
         first_reply: dict[str, core.Reply] = {}
         for r in sorted(replies, key=lambda r: r.received_at):
             if not r.automatic:
                 first_reply.setdefault(r.email, r)
+        first_bounce: dict[str, core.Reply] = {}
+        for r in sorted(replies, key=lambda r: r.received_at):
+            if r.bounced and r.email:
+                first_bounce.setdefault(r.email, r)
         changed_emails = {self.csv_rows[i][c["email"]].strip().lower() for i in changed}
-        automatic_only = sorted({r.email for r in replies if r.automatic} - set(first_reply))
+        bounced_emails = {self.csv_rows[i][c["email"]].strip().lower() for i in bounced}
+        automatic_only = sorted({r.email for r in replies if r.automatic and not r.bounced} - set(first_reply))
+        unmatched_bounces = sum(1 for r in replies if r.bounced and not r.email)
 
         def who(email: str) -> str:
             for row in self.csv_rows:
@@ -164,11 +173,13 @@ class RepliesMixin:
                     return f"{row[c['name']].strip()} ({row[c['company']].strip()})"
             return email
 
-        n = len(changed)
+        n, b = len(changed), len(bounced)
         summary = f"Reply check: {n} new repl{'y' if n == 1 else 'ies'} from {payload['checked']} contact(s)"
+        if b:
+            summary += f", {b} bounced"
         if mode != "startup":
             self._set_progress(None, summary)
-        self._set_status(summary, self.theme["success"] if n else self.theme["text_secondary"])
+        self._set_status(summary, self.theme["success"] if n else (self.theme["warn"] if b else self.theme["text_secondary"]))
 
         if mode == "manual":
             lines: list[str] = []
@@ -178,19 +189,47 @@ class RepliesMixin:
                     lines.append(f"  • {who(email)}: replied {first_reply[email].received_at:%d %b}")
                 if n > _LIST_LIMIT:
                     lines.append(f"  … and {n - _LIST_LIMIT} more")
-                lines.append("")
-                lines.append("Undo with Ctrl+Z if any of these are wrong.")
             else:
                 lines.append(f"No new replies from the {payload['checked']} people you've emailed.")
+            if b:
+                lines.append("")
+                lines.append(f"Marked {b} contact(s) as Bounced: the address doesn't exist, so they won't get follow-ups:")
+                for email in sorted(bounced_emails, key=lambda e: first_bounce[e].received_at)[:_LIST_LIMIT]:
+                    lines.append(f"  • {who(email)}: {email}")
+                if b > _LIST_LIMIT:
+                    lines.append(f"  … and {b - _LIST_LIMIT} more")
+                lines.append("Fix the address with Edit Recruiter (its Guess button suggests others) to email them again.")
+            if n or b:
+                lines.append("")
+                lines.append("Undo with Ctrl+Z if any of these are wrong.")
+            if unmatched_bounces:
+                lines.append("")
+                lines.append(
+                    f"{unmatched_bounces} bounce notice(s) could be about more than one contact, so nobody was "
+                    "marked. Look for “Undeliverable” or “Delivery Status Notification” in your inbox."
+                )
             if automatic_only:
                 lines.append("")
                 lines.append("Automatic replies ignored (out of office, auto-acknowledgements):")
                 lines.extend(f"  • {who(e)}" for e in automatic_only[:_LIST_LIMIT])
             lines.append("")
-            lines.append(f"Only who wrote and when was read from {payload['provider']}, never message contents.")
+            lines.append(
+                f"OutReach only read who wrote and when from {payload['provider']} (and, for bounce notices, "
+                "which address failed), never what people wrote."
+            )
             self.root.update_idletasks()  # show the updated table behind the dialog
             messagebox.showinfo("Reply Check Done", "\n".join(lines), parent=self.root)
-        elif n:
-            names = ", ".join(who(e).split(" (")[0] for e in sorted(changed_emails)[:3])
-            more = f" and {n - 3} more" if n > 3 else ""
-            self._show_toast(f"★ {n} new repl{'y' if n == 1 else 'ies'}", subtitle=f"{names}{more} marked Replied.", duration_ms=5000)
+        elif n or b:
+            # One toast (a second would replace the first): replies first, bounces after.
+            def names(emails: set[str]) -> str:
+                shown = ", ".join(who(e).split(" (")[0] for e in sorted(emails)[:3])
+                return shown + (f" and {len(emails) - 3} more" if len(emails) > 3 else "")
+
+            bounce_line = f"{b} bounced (address doesn't exist): {names(bounced_emails)}. No follow-ups will go to them."
+            if n:
+                title = f"★ {n} new repl{'y' if n == 1 else 'ies'}"
+                subtitle = f"{names(changed_emails)} marked Replied." + (f" {bounce_line}" if b else "")
+            else:
+                title = f"{b} email{'' if b == 1 else 's'} bounced"
+                subtitle = f"{names(bounced_emails)}: the address doesn't exist. No follow-ups will go to {'it' if b == 1 else 'them'}."
+            self._show_toast(title, subtitle=subtitle, kind="warn" if b else "success", duration_ms=6000 if b else 5000)

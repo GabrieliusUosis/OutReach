@@ -68,10 +68,10 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
 - **5-Step Welcome & Setup Wizard**: Plain-English overview & local-privacy explanation, Terms & Conditions gate, 6 industry field profiles with tailored email-finding tips (`STEM & Tech`, `Finance & Consulting`, `Business & Marketing`, `Creative & Media`, `Healthcare & Science`, `Law, Policy & Other`), quick profile + provider setup, and a 4-step tour (reopen anytime via **Welcome Guide** in the bottom-left sidebar).
 - **Header Status Bar**: Clickable status pills (active provider → Settings, `PDF` → Open PDF, `Ready` & `Follow-up` → filtered table, `Today` → Sent History) plus a **☀ Light / ☾ Dark** toggle saved to `.env`.
 - **Recruiters Tab**:
-  - Live-count filter pills (`All`, `Ready`, `No Email`, `Follow-up`, `Sent`, `Replied`, plus `Interview`/`Offer`/`Rejected`/`No response`/`Skipped`/`Failed`/`Issues` when present) and an audience toggle (`Everyone` · `Recruiters` · `Founders / Eng`).
+  - Live-count filter pills (`All`, `Ready`, `No Email`, `Follow-up`, `Sent`, `Replied`, plus `Interview`/`Offer`/`Rejected`/`No response`/`Bounced`/`Skipped`/`Failed`/`Issues` when present) and an audience toggle (`Everyone` · `Recruiters` · `Founders / Eng`).
   - Already-emailed contacts appear **greyed out (`✓ Sent`)** with a **Hide sent** checkbox.
   - Mark responses with **★ Replied**, and track how each application went with **Stage ▾** (Interview, Offer, Rejected, No response; also in the right-click menu and the contact editor). Contacts at any of these stages are always skipped by both the app and CLI. **Their Title**, **Target Role** and private **Notes** are kept separate; click **↗ Open** for LinkedIn URLs.
-  - **Check Replies**: looks in your inbox (read-only) for answers from people you've emailed and marks them **★ Replied**, so they never get a follow-up. It runs automatically when OutReach opens and before **Queue Follow-ups**, ignores out-of-office auto-replies, and can be undone with `Ctrl+Z`. Works with Gmail, Outlook and Proton Mail Bridge ([details](#checking-for-replies)).
+  - **Check Replies**: looks in your inbox (read-only) for answers from people you've emailed and marks them **★ Replied**, so they never get a follow-up. It also spots bounce notices and marks those contacts **Bounced**, so nobody gets follow-ups at an address that doesn't exist. It runs automatically when OutReach opens and before **Queue Follow-ups**, ignores out-of-office auto-replies, and can be undone with `Ctrl+Z`. Works with Gmail, Outlook and Proton Mail Bridge ([details](#checking-for-replies)).
   - **Follow-up sequences**: each contact gets the first email, a follow-up `FOLLOWUP_DAYS` later (default `7`), then an optional **final nudge** `FINAL_NUDGE_DAYS` after the follow-up (default `7`, `0` turns it off), and then no more. A reply, or any stage such as Interview, ends the sequence early. The table shows **`Follow up (Nd)`** or **`Final nudge (Nd)`** when the next email is due, **✓ Followed up** while waiting after a follow-up, and **Sequence done** at the end.
   - **1-click `Queue Follow-ups (N) →`** checks for replies, then selects everyone due, opens the **Follow Up** template and unchecks the PDF attachment. Each contact gets the template for their step (`follow_up.txt` or `final_nudge.txt`), and you review the batch before anything is sent. Pair it with **Schedule…** to send them at a good time.
   - **Add to Calendar** saves a reminder for everyone still waiting on a reply as an `.ics` file: one all-day event per person on the day their next follow-up or final nudge is due (overdue ones on today), with a 9am alert. Open it to add it to Apple Calendar or Outlook, or import it in Google Calendar (Settings → Import & export). Exporting again updates the same events instead of duplicating them.
@@ -131,9 +131,11 @@ Free Proton accounts do not support SMTP. On a paid plan, pick either:
 
 ### Checking for replies
 
-**Check Replies** (Recruiters tab, or `python send_emails.py --check-replies`) marks contacts **★ Replied** when they've answered, so follow-ups stop by themselves.
+**Check Replies** (Recruiters tab, or `python send_emails.py --check-replies`) marks contacts **★ Replied** when they've answered, so follow-ups stop by themselves. It also marks contacts **Bounced** when a bounce notice ("address not found") came back for them.
 
-- **What it reads:** only the sender, date and subject of messages from addresses you've emailed, received after your first email to them. Message bodies are never downloaded, your mailbox is opened read-only, and nothing is saved except the *Replied* status.
+- **What it reads:** only the sender, date and subject of messages from addresses you've emailed, received after your first email to them. Their message bodies are never downloaded, your mailbox is opened read-only, and nothing is saved except the *Replied* or *Bounced* status.
+- **Bounces:** bounce notices come from your mail system (`mailer-daemon`, `postmaster`), not the contact. With Gmail and Proton Bridge, OutReach reads the first 32 KB of each one to see which address failed. Outlook's permission can't read messages at all, so OutReach matches each *Undeliverable:* notice to the email in Sent Items it came back from. Delay warnings ("still trying") are ignored. If a notice could be about more than one contact, nobody is marked and the summary tells you to check your inbox.
+- **Fixing a bounced contact:** open **Edit Recruiter**, change the address (the **Guess** button suggests other spellings) and save. A new address clears *Bounced*, so the contact is ready to email again.
 - **Gmail:** uses the same App Password over IMAP (`imap.gmail.com:993`).
 - **Outlook / 365:** uses Microsoft's `Mail.ReadBasic` permission, which can't see message contents. If you signed in before this feature existed, click **Sign in with Microsoft** once more to grant it; sending keeps working either way.
 - **Proton Mail Bridge:** uses the Bridge password over IMAP (`127.0.0.1:1143`, `STARTTLS`). Proton SMTP tokens can only send, so reply checking needs Bridge.
@@ -265,10 +267,10 @@ UTF-8 CSV with a header row. Header names are matched case-insensitively, and an
 | `role` | | The role you are asking about (falls back to `DEFAULT_ROLE`) |
 | `linkedin` | | Profile URL |
 | `notes` | | Private notes, never sent |
-| `status` | added if missing | blank, `sent`, `failed`, `skip`, or an application stage: `replied`, `interview`, `offer`, `rejected`, `no response` (case doesn't matter; `no_response` also works) |
+| `status` | added if missing | blank, `sent`, `failed`, `skip`, or an application stage: `replied`, `interview`, `offer`, `rejected`, `no response`, or `bounced` (set by **Check Replies** when the address doesn't exist). Case doesn't matter; `no_response` also works |
 | `sent_at` | added if missing | When the last email was sent, `YYYY-MM-DD HH:MM:SS` |
 
-Rows marked `sent`, `skip` or any application stage (`replied`, `interview`, `offer`, `rejected`, `no response`), rows with an invalid address, and duplicate addresses are never emailed. Placeholder `@example.com` addresses are allowed in previews and test sends but never in a live send.
+Rows marked `sent`, `skip`, `bounced` or any application stage (`replied`, `interview`, `offer`, `rejected`, `no response`), rows with an invalid address, and duplicate addresses are never emailed. Placeholder `@example.com` addresses are allowed in previews and test sends but never in a live send.
 
 ### `sent_log.csv` (send history)
 

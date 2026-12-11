@@ -142,7 +142,11 @@ class StatsViewMixin:
         )
 
         if stats.people_emailed:
-            parts = [f"{stage.capitalize()} {stats.stage_counts.get(stage, 0)}" for stage in STAGE_ORDER]
+            parts = [
+                f"{stage.capitalize()} {stats.stage_counts.get(stage, 0)}"
+                for stage in STAGE_ORDER
+                if stage != "bounced" or stats.stage_counts.get(stage, 0)  # only once something has bounced
+            ]
             waiting = stats.people_emailed - sum(stats.stage_counts.get(s, 0) for s in STAGE_ORDER)
             parts.append(f"Waiting {waiting}")
             line = "Stages:  " + "   ·   ".join(parts)

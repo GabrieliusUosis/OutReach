@@ -96,8 +96,10 @@ DEFAULT_MAX_DELAY = 60.0
 DEFAULT_FOLLOWUP_DAYS = 7
 
 # Application stages that mean "never email this contact again".
-# "replied" is the original one; the rest track how the application went.
-STAGE_STATUSES = ("replied", "interview", "offer", "rejected", "no response")
+# "replied" is the original one; the rest track how the application went, and "bounced"
+# means the address doesn't exist (changing the contact's email clears it).
+BOUNCED = "bounced"
+STAGE_STATUSES = ("replied", "interview", "offer", "rejected", "no response", BOUNCED)
 
 EMAIL_REGEX = re.compile(r"^[^\s@<>(),;:\\\"\[\]]+@[^\s@<>(),;:\\\"\[\]]+\.[^\s@<>(),;:\\\"\[\]]+$")
 PLACEHOLDER_DOMAINS = ("@example.com", "@example.org", "@example.net")
@@ -462,7 +464,7 @@ def normalize_status(value: str | None) -> str:
 
 
 def is_stage_status(value: str | None) -> bool:
-    """True for replied/interview/offer/rejected/no response: contacts that are never emailed again."""
+    """True for replied/interview/offer/rejected/no response/bounced: contacts that are never emailed again."""
     return normalize_status(value) in STAGE_STATUSES
 
 
@@ -1043,6 +1045,25 @@ def mark_replied(
     return changed
 
 
+def mark_bounced(
+    raw_rows: list[dict[str, str]],
+    col_map: dict[str, str],
+    replies: Iterable[Reply],
+) -> list[int]:
+    """Set status 'bounced' on rows whose address bounced and who haven't written back.
+    Returns the changed row indexes."""
+    bounced = {r.email.lower() for r in replies if r.bounced and r.email}
+    answered = {r.email.lower() for r in replies if not r.automatic}
+    changed: list[int] = []
+    for idx, row in enumerate(raw_rows):
+        email = (row.get(col_map["email"]) or "").strip().lower()
+        status = normalize_status(row.get(col_map["status"]))
+        if email in bounced and email not in answered and not is_stage_status(status) and status != "skip":
+            row[col_map["status"]] = BOUNCED
+            changed.append(idx)
+    return changed
+
+
 def load_sent_log(log_path: Path, today_str: str) -> tuple[set[str], int]:
     """Return (set of lowercase emailed addresses, count sent today)."""
     sent_emails, sent_today, _ = load_sent_log_details(log_path, today_str)
@@ -1172,6 +1193,9 @@ def classify_rows(
         email_lower = email.lower()
         label = email or name or f"row {csv_line}"
 
+        if status_lower == BOUNCED:
+            skipped.append((csv_line, label, "this address bounced: fix the email to try again"))
+            continue
         if status_lower in STAGE_STATUSES:
             skipped.append((csv_line, label, f"already marked '{status_lower}' in CSV"))
             continue
@@ -1691,15 +1715,25 @@ def run_reply_check_cli(config: Config, csv_path: Path, log_path: Path) -> int:
         return 1
 
     changed = mark_replied(raw_rows, col_map, replies)
-    for idx in changed:
+    bounced = mark_bounced(raw_rows, col_map, replies)
+
+    def describe(idx: int) -> str:
         row = raw_rows[idx]
-        print(f"[REPLIED] {row[col_map['name']].strip()} <{row[col_map['email']].strip()}> ({row[col_map['company']].strip()})")
-    for reply in sorted({r.email: r for r in replies if r.automatic}.values(), key=lambda r: r.email):
+        return f"{row[col_map['name']].strip()} <{row[col_map['email']].strip()}> ({row[col_map['company']].strip()})"
+
+    for idx in changed:
+        print(f"[REPLIED] {describe(idx)}")
+    for idx in bounced:
+        print(f"[BOUNCED] {describe(idx)}: the address doesn't exist; no follow-ups will be sent")
+    for reply in sorted({r.email: r for r in replies if r.automatic and not r.bounced}.values(), key=lambda r: r.email):
         print(f"[AUTO]    {reply.email} sent an automatic reply ({reply.subject!r}); not marked as replied")
-    if changed and not save_recruiters_csv(csv_path, fieldnames, raw_rows):
+    unmatched = sum(1 for r in replies if r.bounced and not r.email)
+    if unmatched:
+        print(f"[WARN]    {unmatched} bounce notice(s) could be about more than one contact; check your inbox")
+    if (changed or bounced) and not save_recruiters_csv(csv_path, fieldnames, raw_rows):
         print(f"[ERR] Could not save {csv_path.name} (is it open in Excel?).", file=sys.stderr)
         return 1
-    print(f"Done: {len(changed)} contact(s) marked replied.")
+    print(f"Done: {len(changed)} contact(s) marked replied, {len(bounced)} bounced.")
     return 0
 
 

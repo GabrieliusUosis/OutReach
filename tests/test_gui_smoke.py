@@ -161,6 +161,49 @@ class DesktopAppSmokeTest(unittest.TestCase):
         app.undo_last_csv_action()
         self.assertEqual(app.csv_rows[0][c["status"]], "sent")
 
+    def test_bounced_contacts_stop_until_the_address_is_fixed(self):
+        import reply_check
+        import send_emails as core
+
+        app = self.app
+        c = app.csv_col_map
+        snap = app._snapshot_csv()
+        self.addCleanup(self._restore_snapshot, snap)
+        self.addCleanup(setattr, app, "_last_reply_check", app._last_reply_check)  # later tests check again
+        first = app.csv_rows[0]
+        first[c["email"]] = "amie.box@acme.com"
+        first[c["status"]] = "sent"
+        first[c["sent_at"]] = (dt.datetime.now() - dt.timedelta(days=20)).strftime("%Y-%m-%d %H:%M:%S")
+        app.refresh_all_indicators()
+        self.assertIn(0, app._due_followup_indices())
+
+        bounce = reply_check.Reply("amie.box@acme.com", dt.datetime.now(), "Delivery Status Notification (Failure)", True, bounced=True)
+        with mock.patch.object(core, "check_for_replies", lambda cfg, candidates, progress=None: [bounce]), \
+                mock.patch.object(app, "_reply_check_config", return_value=(app._current_config(attach_override=False), "")), \
+                mock.patch("gui.replies.messagebox") as box:
+            app.check_replies()
+            self._wait_for_reply_check()
+
+        self.assertEqual(first[c["status"]], "bounced")
+        self.assertEqual(self.badge("0"), "Bounced")
+        self.assertEqual(self.pill_text("Bounced"), "Bounced (1)")
+        self.assertNotIn(0, app._due_followup_indices())
+        summary = box.showinfo.call_args.args[1]
+        self.assertIn("Marked 1 contact(s) as Bounced", summary)
+        self.assertIn("amie.box@acme.com", summary)
+        self.assertNotIn("Automatic replies ignored", summary)
+
+        # A new address clears Bounced, so the contact is ready to email again.
+        class FakeEditor:
+            def __init__(self, *args, initial=None, **kwargs):
+                self.result = dict(initial, email="amie@acme.com")
+
+        app.rec_tree.selection_set("0")
+        with mock.patch("gui.contacts.RecruiterDialog", FakeEditor), mock.patch.object(app.root, "wait_window"):
+            app.edit_selected_recruiter()
+        self.assertEqual((first[c["email"]], first[c["status"]], first[c["sent_at"]]), ("amie@acme.com", "", ""))
+        self.assertEqual(self.badge("0"), "Ready")
+
     def _run_update_check(self, mode, info):
         app = self.app
         with mock.patch("gui.updates.check_for_update", return_value=info), \

@@ -61,6 +61,9 @@ class TargetsMixin:
             email_lower = email.lower()
             label = email or name or f"row {csv_line}"
 
+            if status_lower == core.BOUNCED:
+                skipped.append((csv_line, label, "this address bounced (fix the email with Edit Recruiter)"))
+                continue
             if core.is_stage_status(status_lower):
                 skipped.append((csv_line, label, f"already marked '{status_lower}'"))
                 continue
