@@ -479,6 +479,52 @@ class DesktopAppSmokeTest(unittest.TestCase):
         editor._on_save()
         self.assertEqual(editor.extra_result, {"Event": "HackLDN"})
 
+    def test_job_links_and_deadlines(self):
+        import jobs
+        import send_emails as core
+        from gui.dialogs import RecruiterDialog
+
+        app = self.app
+        self.addCleanup(self._restore_snapshot, app._snapshot_csv())
+
+        # Add/Edit Recruiter reads the deadline in common forms and saves it as YYYY-MM-DD.
+        editor = RecruiterDialog(self.root, app.ui_font, app.theme, 1.0, title="Add Recruiter",
+                                 initial={"name": "Priya Shah", "company": "Monzo"})
+        self.root.update()
+        editor.vars[jobs.DEADLINE].set("next week")
+        editor._on_save()
+        self.assertIsNone(editor.result)
+        self.assertIn("Couldn't read the deadline", editor.error_lbl.cget("text"))
+        editor.vars[jobs.DEADLINE].set("31 Jan 2099")
+        editor.vars[jobs.JOB_LINK].set("monzo.com/careers/123")
+        editor._on_save()
+        self.assertEqual((editor.result[jobs.DEADLINE], editor.result[jobs.JOB_LINK]), ("2099-01-31", "https://monzo.com/careers/123"))
+
+        c = app.csv_col_map
+        first, second = app.csv_rows[0], app.csv_rows[1]
+        deadline_col = app._ensure_optional_column(jobs.DEADLINE)
+        link_col = app._ensure_optional_column(jobs.JOB_LINK)
+        first[deadline_col], first[link_col] = "2099-01-31", "https://example.com/job/1"
+        second[deadline_col] = "2020-01-31"
+        self.assertNotIn("deadline", app._dialog_extra_columns())  # it has its own box
+        app.refresh_recruiter_table()
+        self.assertEqual(app.rec_tree.set("0", "deadline"), "31 Jan 2099")
+        self.assertEqual(app.rec_tree.set("1", "deadline"), "31 Jan 2020 · closed")
+        app.rec_tree.selection_set("0")
+        with mock.patch("gui.table.webbrowser.open") as opened:
+            app.open_selected_job_posting()
+        opened.assert_called_once_with("https://example.com/job/1")
+
+        # Add to Calendar: one event per upcoming job.
+        deadlines = app._deadline_reminders()
+        self.assertEqual([(d.company, d.day.isoformat(), d.link) for d in deadlines],
+                         [(first[c["company"]].strip(), "2099-01-31", "https://example.com/job/1")])
+
+        # Review & Send warns when applications have closed.
+        rec = core.RecruiterRow(1, 3, "Alex Rivera", "alex@northstar.dev", "Northstar Labs", "", "", "")
+        warnings = app._collect_safety_warnings([(rec, "Hi", "Body")], [True])
+        self.assertIn("The application deadline has passed for: Alex Rivera (31 Jan 2020).", warnings)
+
     def test_domain_check_before_send(self):
         import send_emails as core
 

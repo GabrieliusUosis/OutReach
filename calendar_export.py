@@ -3,6 +3,9 @@
 One all-day event per contact on the day their follow-up is due (overdue ones go on today),
 with a 9am reminder. Each contact keeps the same event ID, so importing a newer file updates
 their reminder instead of adding a second one (in calendars that support it).
+
+Application deadlines go in too: one all-day event per job on the day it closes, with an
+alert at 9am two days before.
 """
 
 from __future__ import annotations
@@ -38,6 +41,20 @@ def follow_ups(contacts: list[tuple[str, str, str, dt.datetime]], followup_days:
     return sorted(items, key=lambda f: (f.due, f.name.lower()))
 
 
+@dataclass(frozen=True)
+class Deadline:
+    company: str
+    role: str
+    day: dt.date
+    link: str = ""
+    contacts: tuple[str, ...] = ()  # names of the people there you're in touch with
+
+
+def deadline_uid(company: str, role: str, day: dt.date) -> str:
+    key = f"{' '.join(company.lower().split())}|{' '.join(role.lower().split())}|{day.isoformat()}"
+    return f"deadline-{hashlib.sha256(key.encode('utf-8')).hexdigest()[:20]}@outreach.local"
+
+
 def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\r\n", "\\n").replace("\n", "\\n")
 
@@ -65,7 +82,7 @@ def event_uid(email: str) -> str:
     return f"followup-{digest}@outreach.local"
 
 
-def build_ics(items: list[FollowUp], now: dt.datetime | None = None) -> str:
+def build_ics(items: list[FollowUp], now: dt.datetime | None = None, deadlines: list[Deadline] | tuple = ()) -> str:
     now = now or dt.datetime.now()
     today = now.date()
     stamp = now.astimezone(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -98,6 +115,33 @@ def build_ics(items: list[FollowUp], now: dt.datetime | None = None) -> str:
             "ACTION:DISPLAY",
             f"DESCRIPTION:{_escape(f'{item.action}: {who}')}",
             f"TRIGGER:PT{REMINDER_HOUR}H",
+            "END:VALARM",
+            "END:VEVENT",
+        ]
+    for item in deadlines:
+        title = f"Applications close: {item.role} at {item.company}" if item.role else f"Applications close: {item.company}"
+        details = [f"The application deadline for {item.role or 'the role'} at {item.company} is {_day(item.day)}."]
+        if item.contacts:
+            details.append(f"You're in touch with {', '.join(item.contacts)} there.")
+        if item.link:
+            details.append(f"Job posting: {item.link}")
+        lines += [
+            "BEGIN:VEVENT",
+            f"UID:{deadline_uid(item.company, item.role, item.day)}",
+            f"DTSTAMP:{stamp}",
+            f"DTSTART;VALUE=DATE:{item.day:%Y%m%d}",
+            f"DTEND;VALUE=DATE:{item.day + dt.timedelta(days=1):%Y%m%d}",
+            f"SUMMARY:{_escape(title)}",
+            f"DESCRIPTION:{_escape(chr(10).join(details))}",
+        ]
+        if item.link:
+            lines.append(f"URL:{item.link}")
+        lines += [
+            "TRANSP:TRANSPARENT",
+            "BEGIN:VALARM",
+            "ACTION:DISPLAY",
+            f"DESCRIPTION:{_escape(title)}",
+            f"TRIGGER:-P1DT{24 - REMINDER_HOUR}H",  # 9am two days before
             "END:VALARM",
             "END:VEVENT",
         ]

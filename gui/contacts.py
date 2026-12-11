@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from tkinter import messagebox
 
+import jobs
 import send_emails as core
 
 from gui.dialogs import BulkImportDialog, RecruiterDialog
@@ -80,7 +81,7 @@ class ContactsMixin:
     def _dialog_extra_columns(self) -> list[str]:
         """Headers of the CSV's own columns that Add/Edit Recruiter should show (it has its own
         LinkedIn box)."""
-        return [h for k, h in self._custom_columns().items() if k != "linkedin"]
+        return [h for k, h in self._custom_columns().items() if k not in ("linkedin", jobs.JOB_LINK, jobs.DEADLINE)]
 
     def add_recruiter(self) -> None:
         if self.is_busy:
@@ -114,6 +115,9 @@ class ContactsMixin:
         new_row[notes_col] = dlg.result["notes"]
         new_row[self.csv_col_map["status"]] = dlg.result["status"]
         new_row.update(dlg.extra_result)
+        for key in (jobs.JOB_LINK, jobs.DEADLINE):
+            if dlg.result[key]:
+                new_row[self._ensure_optional_column(key)] = dlg.result[key]
 
         self.csv_rows.append(new_row)
         if self._save_csv_or_warn():
@@ -160,6 +164,9 @@ class ContactsMixin:
             row[role_col] = item["role"]
             row[li_col] = item["linkedin"]
             row[notes_col] = item["notes"]
+            for key in (jobs.JOB_LINK, jobs.DEADLINE):
+                if item.get(key):
+                    row[self._ensure_optional_column(key)] = item[key]
             self.csv_rows.append(row)
 
         if self._save_csv_or_warn():
@@ -188,6 +195,8 @@ class ContactsMixin:
             "linkedin": row[c["linkedin"]].strip() if "linkedin" in c else "",
             "notes": row[c["notes"]].strip() if "notes" in c else "",
             "status": core.normalize_status(row[c["status"]]),
+            jobs.JOB_LINK: row[c[jobs.JOB_LINK]].strip() if jobs.JOB_LINK in c else "",
+            jobs.DEADLINE: row[c[jobs.DEADLINE]].strip() if jobs.DEADLINE in c else "",
         }
         dlg = RecruiterDialog(
             self.root,
@@ -212,6 +221,9 @@ class ContactsMixin:
             self._ensure_optional_column("linkedin")
         if dlg.result["notes"]:
             self._ensure_optional_column("notes")
+        for key in (jobs.JOB_LINK, jobs.DEADLINE):
+            if dlg.result[key]:
+                self._ensure_optional_column(key)
 
         c = self.csv_col_map
         row[c["name"]] = dlg.result["name"]
@@ -225,6 +237,9 @@ class ContactsMixin:
             row[c["linkedin"]] = dlg.result["linkedin"]
         if "notes" in c:
             row[c["notes"]] = dlg.result["notes"]
+        for key in (jobs.JOB_LINK, jobs.DEADLINE):
+            if key in c:
+                row[c[key]] = dlg.result[key]
         row[c["status"]] = dlg.result["status"]
         row.update(dlg.extra_result)
         if (

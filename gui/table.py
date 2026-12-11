@@ -7,6 +7,7 @@ import webbrowser
 import tkinter as tk
 from tkinter import messagebox
 
+import jobs
 import send_emails as core
 import sequence
 
@@ -113,6 +114,8 @@ class TableMixin:
         role_col = c.get("role")
         li_col = c.get("linkedin")
         notes_col = c.get("notes")
+        deadline_col = c.get(jobs.DEADLINE)
+        today = dt.date.today()
         default_role = self.var_default_role.get().strip() or core.DEFAULT_ROLE_FALLBACK
 
         counts = {k: 0 for k in FILTER_OPTIONS if k != "All"}
@@ -156,6 +159,9 @@ class TableMixin:
             li_disp = "↗ Open" if li_url else ""
             notes = row[notes_col].strip() if notes_col else ""
             sent_disp = eff_sent_at[:16] if len(eff_sent_at) >= 16 else eff_sent_at
+            deadline_raw = row[deadline_col].strip() if deadline_col else ""
+            deadline_day = jobs.parse_deadline(deadline_raw)
+            deadline_disp = jobs.describe(deadline_day, today) if deadline_day else deadline_raw
 
             if query and query not in f"{name} {email} {company} {title} {raw_role} {badge} {notes}".lower():
                 continue
@@ -163,7 +169,7 @@ class TableMixin:
             display_entries.append(
                 {
                     "idx": idx,
-                    "values": (name, email, company, title, role_disp, badge, sent_disp, li_disp, notes),
+                    "values": (name, email, company, title, role_disp, deadline_disp, badge, sent_disp, li_disp, notes),
                     "tag": tag,
                     "sort": {
                         "name": name.lower(),
@@ -171,6 +177,8 @@ class TableMixin:
                         "company": company.lower(),
                         "title": title.lower(),
                         "role": (raw_role or default_role).lower(),
+                        # Soonest first; unreadable dates next, then contacts without one.
+                        "deadline": (0, deadline_day.isoformat()) if deadline_day else ((1, deadline_raw.lower()) if deadline_raw else (2, "")),
                         "status": (STATUS_SORT_ORDER.get(bucket, 99), badge.lower()),
                         "sent_at": eff_sent_at,
                         "linkedin": 0 if li_url else 1,
@@ -310,6 +318,8 @@ class TableMixin:
             self.rec_tree.selection_set(iid)
         has_li = any(bool(self._row_linkedin_url(i)) for i in self._selected_row_indices())
         self.rec_menu.entryconfigure("Open LinkedIn Profile ↗", state="normal" if has_li else "disabled")
+        has_job = any(bool(self._row_job_link(i)) for i in self._selected_row_indices())
+        self.rec_menu.entryconfigure("Open Job Posting ↗", state="normal" if has_job else "disabled")
         try:
             self.rec_menu.tk_popup(event.x_root, event.y_root)
         finally:
@@ -334,6 +344,19 @@ class TableMixin:
                 self._set_status(f"Opened {url}", self.theme["text_secondary"])
         except ValueError as exc:
             messagebox.showerror("Invalid URL", str(exc), parent=self.root)
+
+    def _row_job_link(self, idx: int) -> str:
+        col = self.csv_col_map.get(jobs.JOB_LINK)
+        if not col or idx < 0 or idx >= len(self.csv_rows):
+            return ""
+        return (self.csv_rows[idx].get(col) or "").strip()
+
+    def open_selected_job_posting(self) -> None:
+        for idx in self._selected_row_indices():
+            url = self._row_job_link(idx)
+            if url:
+                self._open_url_safe(url)
+                return
 
     def open_selected_linkedin(self) -> None:
         for idx in self._selected_row_indices():
