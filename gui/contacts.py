@@ -77,10 +77,23 @@ class ContactsMixin:
         c = self.csv_col_map
         return [(row[c["name"]], row[c["email"]], row[c["company"]]) for row in self.csv_rows if row[c["email"]].strip()]
 
+    def _dialog_extra_columns(self) -> list[str]:
+        """Headers of the CSV's own columns that Add/Edit Recruiter should show (it has its own
+        LinkedIn box)."""
+        return [h for k, h in self._custom_columns().items() if k != "linkedin"]
+
     def add_recruiter(self) -> None:
         if self.is_busy:
             return
-        dlg = RecruiterDialog(self.root, self.ui_font, self.theme, self.dpi_scale, title="Add Recruiter", known_contacts=self._known_contacts())
+        dlg = RecruiterDialog(
+            self.root,
+            self.ui_font,
+            self.theme,
+            self.dpi_scale,
+            title="Add Recruiter",
+            known_contacts=self._known_contacts(),
+            extra_fields={header: "" for header in self._dialog_extra_columns()},
+        )
         self.root.wait_window(dlg)
         if not dlg.result:
             return
@@ -100,6 +113,7 @@ class ContactsMixin:
         new_row[li_col] = dlg.result["linkedin"]
         new_row[notes_col] = dlg.result["notes"]
         new_row[self.csv_col_map["status"]] = dlg.result["status"]
+        new_row.update(dlg.extra_result)
 
         self.csv_rows.append(new_row)
         if self._save_csv_or_warn():
@@ -176,7 +190,14 @@ class ContactsMixin:
             "status": core.normalize_status(row[c["status"]]),
         }
         dlg = RecruiterDialog(
-            self.root, self.ui_font, self.theme, self.dpi_scale, title="Edit Recruiter", initial=initial, known_contacts=self._known_contacts()
+            self.root,
+            self.ui_font,
+            self.theme,
+            self.dpi_scale,
+            title="Edit Recruiter",
+            initial=initial,
+            known_contacts=self._known_contacts(),
+            extra_fields={header: (row.get(header) or "").strip() for header in self._dialog_extra_columns()},
         )
         self.root.wait_window(dlg)
         if not dlg.result:
@@ -205,6 +226,7 @@ class ContactsMixin:
         if "notes" in c:
             row[c["notes"]] = dlg.result["notes"]
         row[c["status"]] = dlg.result["status"]
+        row.update(dlg.extra_result)
         if (
             initial["status"] == core.BOUNCED
             and dlg.result["status"] == core.BOUNCED

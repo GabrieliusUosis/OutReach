@@ -15,6 +15,7 @@ import sequence
 
 from gui.constants import DEFAULT_COLUMNS, GREETING_OPTIONS, TEMPLATES_DIR_NAME
 from gui.dialogs import OutlookSetupGuideDialog, TemplateNameDialog
+from gui.widgets import FlatButton
 from gui.helpers import list_available_templates, normalize_http_url, open_local_file, read_env_dict, sync_env_to_environ, write_env_file
 
 
@@ -740,6 +741,46 @@ class WorkspaceMixin:
                 fg=t["text_muted"],
             )
 
+    def _custom_columns(self) -> dict[str, str]:
+        """CSV columns templates can use as {placeholders}, as {placeholder name: header}."""
+        return core.custom_placeholder_columns(getattr(self, "csv_fieldnames", []))
+
+    def _refresh_csv_chips(self) -> None:
+        """Rebuild the template editor's chips for the CSV's own columns ({event}, {referrer}...)."""
+        row = getattr(self, "tpl_csv_chip_row", None)
+        if row is None:
+            return
+        columns = self._custom_columns()
+        if getattr(self, "_csv_chip_columns", None) == columns:
+            return  # nothing changed: refresh_all_indicators runs often
+        self._csv_chip_columns = columns
+        t = self.theme
+        for child in row.winfo_children():
+            child.destroy()
+        lbl = tk.Label(row, text="From CSV:", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8, "bold"))
+        lbl.pack(side="left", padx=(0, self._s(5)))
+        if not columns:
+            hint = tk.Label(
+                row,
+                text="add a column to your CSV (e.g. event) to use it as {event}",
+                bg=t["surface"],
+                fg=t["text_muted"],
+                font=(self.ui_font, 8),
+            )
+            hint.pack(side="left")
+            return
+        shown = list(columns.items())[:6]
+        for key, header in shown:
+            token = f"{{{key}}}"
+            cb = FlatButton(row, token, lambda tok=token: self._insert_placeholder(tok), t, variant="chip", font_spec=(self.mono_font, 8), padx=self._s(5), pady=1)
+            cb.pack(side="left", padx=(0, self._s(4)))
+            self._tip(cb, f"Fills in each contact's '{header}' column. Contacts with it empty are skipped when you send.")
+        if len(columns) > len(shown):
+            more = ", ".join(f"{{{k}}}" for k in list(columns)[len(shown):])
+            extra_lbl = tk.Label(row, text=f"+{len(columns) - len(shown)} more", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8))
+            extra_lbl.pack(side="left")
+            self._tip(extra_lbl, f"Also available: {more}")
+
     def _ensure_optional_column(self, canonical: str) -> str:
         if canonical not in self.csv_col_map:
             self.csv_fieldnames.append(canonical)
@@ -1007,7 +1048,7 @@ class WorkspaceMixin:
             messagebox.showerror("Empty Body", "Please enter an email message body before saving.", parent=self.root)
             return False
         try:
-            core.validate_template_syntax(subject, body)
+            core.validate_template_syntax(subject, body, self._custom_columns())
         except ValueError as exc:
             messagebox.showerror("Template Syntax Error", str(exc), parent=self.root)
             return False

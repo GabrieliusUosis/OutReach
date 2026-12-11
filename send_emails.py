@@ -7,7 +7,8 @@ Features:
 - Loads credentials and defaults from a local .env file.
 - Reads recipients from a CSV file (handles Excel UTF-8 BOM & flexible headers).
 - Personalizes Subject and Body with {greeting}, {first_name}, {name}, {company},
-  {title}, {role}, {sender_name}, and {signature}.
+  {title}, {role}, {sender_name}, and {signature}, plus any other CSV column by its
+  header (a column 'event' fills {event}).
 - Attaches a PDF resume (configurable path, or skipped with --no-attachment).
 - Auto-selects time-of-day greeting (Good morning / afternoon / evening).
 - Safe modes: --dry-run (default), --test (email yourself), --send (live).
@@ -30,11 +31,12 @@ import ssl
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+import string
+from dataclasses import dataclass, field as dc_field
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Mapping
 
 import domain_check  # noqa: E402
 import keychain  # noqa: E402
@@ -114,6 +116,10 @@ SUPPORTED_PLACEHOLDERS = (
     "sender_name",
     "signature",
 )
+# CSV columns that never become {placeholders}: the recipient's own address, the app's
+# tracking columns, and notes, which are usually private.
+NON_PLACEHOLDER_COLUMNS = frozenset({"email", "status", "sent_at", "notes"})
+_PLACEHOLDER_KEY_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
 VARIATION_REGEX = re.compile(r"\[\[([^\[\]]*)\]\]")
 URL_REGEX = re.compile(r"(https?://[^\s<>]+)")
 NAME_PREFIXES = {"mr", "mrs", "ms", "miss", "mx", "dr", "prof", "professor"}
@@ -252,6 +258,8 @@ class RecruiterRow:
     status: str
     sent_at: str
     title: str = ""
+    # Values of the CSV's other columns, by placeholder name (see custom_placeholder_columns).
+    extra: dict[str, str] = dc_field(default_factory=dict)
 
 
 @dataclass
@@ -718,9 +726,81 @@ def expand_variations(text: str, rng: random.Random | None = None) -> str:
     return VARIATION_REGEX.sub(replace, text)
 
 
-def validate_template_syntax(subject_template: str, body_template: str) -> None:
-    """Validate [[...]] blocks and {placeholders} across EVERY variation branch."""
-    sample_values = {
+def placeholder_key(header: str) -> str:
+    """The {placeholder} name for a CSV column header: 'Event Name' -> 'event_name'."""
+    return re.sub(r"[^a-z0-9]+", "_", (header or "").strip().lower()).strip("_")
+
+
+def custom_placeholder_columns(fieldnames: Iterable[str]) -> dict[str, str]:
+    """CSV columns that templates can use as {placeholders}, as {placeholder name: header}.
+
+    Every column counts except the built-in ones (name, company, title, role...), email,
+    the tracking columns (status, sent_at) and notes, which are usually private. A header
+    that doesn't make a usable name (empty, or starting with a digit) is left out.
+    """
+    columns: dict[str, str] = {}
+    for header in fieldnames:
+        key = placeholder_key(header)
+        if (
+            _PLACEHOLDER_KEY_RE.match(key)
+            and key not in SUPPORTED_PLACEHOLDERS
+            and key not in NON_PLACEHOLDER_COLUMNS
+        ):
+            columns.setdefault(key, header)
+    return columns
+
+
+def custom_values(row: Mapping[str, str], columns: Mapping[str, str]) -> dict[str, str]:
+    """One CSV row's values for the custom placeholder columns (see custom_placeholder_columns)."""
+    return {key: (row.get(header) or "").strip() for key, header in columns.items()}
+
+
+def template_placeholders(*texts: str) -> set[str]:
+    """Names of every {placeholder} the texts use, in every [[a|b]] option."""
+    names: set[str] = set()
+    for text in texts:
+        try:
+            parsed = list(string.Formatter().parse(text or ""))
+        except ValueError:
+            continue  # bad braces: validate_template_syntax explains those
+        for _literal, field_name, _spec, _conv in parsed:
+            if field_name:
+                names.add(re.split(r"[.\[]", field_name, maxsplit=1)[0])
+    return names
+
+
+def missing_custom_values(subject_template: str, body_template: str, extra: Mapping[str, str]) -> list[str]:
+    """Custom placeholders the template uses that are blank for this contact, sorted.
+
+    Sending anyway would leave a gap in the email ("I enjoyed your talk at ."), so these
+    contacts are skipped until the column is filled in.
+    """
+    used = template_placeholders(subject_template, body_template)
+    return sorted(k for k in used if k in extra and not (extra[k] or "").strip())
+
+
+def _unknown_placeholder_error(exc: KeyError, where: str, extra_keys: Iterable[str]) -> ValueError:
+    allowed = ", ".join(f"{{{k}}}" for k in SUPPORTED_PLACEHOLDERS)
+    custom = sorted(extra_keys)
+    if custom:
+        from_csv = "From your contacts CSV: " + ", ".join(f"{{{k}}}" for k in custom) + "."
+    else:
+        from_csv = "Or add a column to your contacts CSV to use its name, e.g. a column 'event' for {event}."
+    return ValueError(
+        f"Unknown placeholder {exc} in {where}. Supported placeholders: {allowed}. {from_csv}"
+    )
+
+
+def validate_template_syntax(
+    subject_template: str, body_template: str, extra_placeholders: Iterable[str] = ()
+) -> None:
+    """Validate [[...]] blocks and {placeholders} across EVERY variation branch.
+
+    extra_placeholders are the custom names (CSV columns) the template may also use.
+    """
+    extra_keys = list(extra_placeholders)
+    sample_values = {k: k for k in extra_keys}
+    sample_values |= {
         "greeting": "Good morning",
         "first_name": "Alex",
         "name": "Alex Taylor",
@@ -740,11 +820,7 @@ def validate_template_syntax(subject_template: str, body_template: str) -> None:
                 try:
                     opt.strip().format(**sample_values)
                 except KeyError as exc:
-                    allowed = ", ".join(f"{{{k}}}" for k in SUPPORTED_PLACEHOLDERS)
-                    raise ValueError(
-                        f"Unknown placeholder {exc} in {label} variation option. "
-                        f"Supported placeholders: {allowed}"
-                    ) from exc
+                    raise _unknown_placeholder_error(exc, f"{label} variation option", extra_keys) from exc
                 except ValueError as exc:
                     raise ValueError(
                         f"Invalid curly-brace syntax in {label} variation option: {exc}. "
@@ -756,10 +832,7 @@ def validate_template_syntax(subject_template: str, body_template: str) -> None:
         try:
             rendered = skeleton.format(**sample_values)
         except KeyError as exc:
-            allowed = ", ".join(f"{{{k}}}" for k in SUPPORTED_PLACEHOLDERS)
-            raise ValueError(
-                f"Unknown placeholder {exc} in email template. Supported placeholders: {allowed}"
-            ) from exc
+            raise _unknown_placeholder_error(exc, "email template", extra_keys) from exc
         except ValueError as exc:
             raise ValueError(
                 f"Invalid curly-brace syntax in email template: {exc}. "
@@ -808,12 +881,18 @@ def render_email(
     title: str = "",
     signature: str = "",
     rng: random.Random | None = None,
+    extra: Mapping[str, str] | None = None,
 ) -> tuple[str, str]:
-    """Render subject and body templates (expanding optional [[A | B]] variations)."""
-    validate_template_syntax(subject_template, body_template)
+    """Render subject and body templates (expanding optional [[A | B]] variations).
+
+    extra holds the contact's custom placeholder values (other CSV columns); the
+    built-in placeholders win if a name is in both.
+    """
+    extra = dict(extra or {})
+    validate_template_syntax(subject_template, body_template, extra)
 
     resolved_sender = sender_name or "Your Name"
-    values = {
+    values = extra | {
         "greeting": greeting,
         "first_name": extract_first_name(name) or name,
         "name": name,
@@ -830,10 +909,7 @@ def render_email(
         subject = subject_expanded.format(**values).strip()
         body = body_expanded.format(**values)
     except KeyError as exc:
-        allowed = ", ".join(f"{{{k}}}" for k in SUPPORTED_PLACEHOLDERS)
-        raise ValueError(
-            f"Unknown placeholder {exc} in email template. Supported placeholders: {allowed}"
-        ) from exc
+        raise _unknown_placeholder_error(exc, "email template", extra) from exc
     except ValueError as exc:
         raise ValueError(
             f"Invalid curly-brace syntax in email template: {exc}. "
@@ -1176,6 +1252,7 @@ def classify_rows(
 
     role_col = col_map.get("role")
     title_col = col_map.get("title")
+    custom_cols = custom_placeholder_columns(col_map.values())
 
     for idx, row in enumerate(raw_rows):
         csv_line = idx + 2  # header is line 1
@@ -1239,6 +1316,7 @@ def classify_rows(
                 status=status,
                 sent_at=sent_at,
                 title=title,
+                extra=custom_values(row, custom_cols),
             )
         )
 
@@ -1781,13 +1859,15 @@ def main(argv: list[str] | None = None) -> int:
             return run_reply_check_cli(config, csv_path, log_path)
 
         subject_template, body_template = load_template(template_path)
+        fieldnames, raw_rows, col_map = load_recruiters_csv(csv_path)
+        custom_cols = custom_placeholder_columns(fieldnames)
         founder_template_pair: tuple[str, str] | None = None
         founder_template_path: Path | None = None
         if args.auto_template and "follow" not in template_path.stem.lower():
             candidate_ft = resolve_path(args.founder_template, base_dir)
             if candidate_ft.is_file():
                 f_subj, f_body = load_template(candidate_ft)
-                validate_template_syntax(f_subj, f_body)
+                validate_template_syntax(f_subj, f_body, custom_cols)
                 founder_template_pair = (f_subj, f_body)
                 founder_template_path = candidate_ft
 
@@ -1795,8 +1875,6 @@ def main(argv: list[str] | None = None) -> int:
             if founder_template_pair is not None and founder_template_path is not None and is_founder_or_eng_title(title):
                 return founder_template_pair[0], founder_template_pair[1], founder_template_path.name
             return subject_template, body_template, template_path.name
-
-        fieldnames, raw_rows, col_map = load_recruiters_csv(csv_path)
 
         today_str = dt.datetime.now().strftime("%Y-%m-%d")
         logged_sent_emails, sent_today = load_sent_log(log_path, today_str)
@@ -1809,6 +1887,18 @@ def main(argv: list[str] | None = None) -> int:
             ignore_log=args.ignore_log,
             allow_example_domains=(mode != "send"),
         )
+        # A contact with nothing in a column the template uses would get an email with a gap in it.
+        complete: list[RecruiterRow] = []
+        for rec in pending:
+            s_tpl, b_tpl, _ = pick_template(rec.title)
+            blank = missing_custom_values(s_tpl, b_tpl, rec.extra)
+            if blank:
+                cols = ", ".join(custom_cols.get(k, k) for k in blank)
+                skipped.append((rec.csv_line, rec.email, f"no {cols} for this contact (the template uses it)"))
+            else:
+                complete.append(rec)
+        pending = complete
+        skipped.sort(key=lambda item: item[0])
 
         # Resume check: required in --test / --send when configured; warn if unset in --send
         if config.resume_path is None and not args.no_attachment:
@@ -1839,6 +1929,7 @@ def main(argv: list[str] | None = None) -> int:
             role=config.default_role,
             status="",
             sent_at="",
+            extra={key: header for key, header in custom_cols.items()},
         )
         render_email(
             subject_template,
@@ -1848,6 +1939,7 @@ def main(argv: list[str] | None = None) -> int:
             company=sample_row.company,
             role=sample_row.role,
             sender_name=config.sender_name,
+            extra=sample_row.extra,
         )
 
         # --- DRY-RUN MODE ---
@@ -1896,6 +1988,7 @@ def main(argv: list[str] | None = None) -> int:
                     sender_name=config.sender_name,
                     title=rec.title,
                     signature=config.signature,
+                    extra=rec.extra,
                 )
                 placeholder_note = " [EXAMPLE DOMAIN - skipped during --send]" if is_placeholder_email(rec.email) else ""
                 tpl_note = f" | Template: {tpl_used}" if args.auto_template else ""
@@ -1961,6 +2054,7 @@ def main(argv: list[str] | None = None) -> int:
                 sender_name=config.sender_name,
                 title=chosen.title,
                 signature=config.signature,
+                extra=chosen.extra,
             )
             test_subject = f"[TEST] {subj}"
             msg = build_message(
@@ -2088,6 +2182,7 @@ def main(argv: list[str] | None = None) -> int:
                             sender_name=config.sender_name,
                             title=rec.title,
                             signature=config.signature,
+                            extra=rec.extra,
                         )
                         msg = build_message(
                             gmail_address=sender_addr,

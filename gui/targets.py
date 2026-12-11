@@ -41,6 +41,7 @@ class TargetsMixin:
         c = self.csv_col_map
         title_col = c.get("title")
         role_col = c.get("role")
+        custom_cols = self._custom_columns()
         pending: list[core.RecruiterRow] = []
         skipped: list[tuple[int, str, str]] = []
         followup_emails: set[str] = set()
@@ -102,6 +103,7 @@ class TargetsMixin:
                     status=status,
                     sent_at=row[c["sent_at"]].strip(),
                     title=title,
+                    extra=core.custom_values(row, custom_cols),
                 )
             )
         return pending, skipped, followup_emails
@@ -212,6 +214,7 @@ class TargetsMixin:
             self.var_send_scope.set("all")
             self.var_allow_followup_resend.set(False)
         self.refresh_recruiter_table()
+        self._refresh_csv_chips()
 
         default_role = self.var_default_role.get().strip() or core.DEFAULT_ROLE_FALLBACK
         pending_all, _ = core.classify_rows(
@@ -365,9 +368,24 @@ class TargetsMixin:
             row[title_col].strip() if title_col else "",
         )
 
+    def _selected_preview_extra(self) -> dict[str, str]:
+        """The active preview row's custom placeholder values (its other CSV columns).
+
+        With no row to show, each column's header stands in for its value."""
+        columns = self._custom_columns()
+        values = list(self.preview_combo.cget("values"))
+        try:
+            idx = self.preview_indices[values.index(self.var_preview_choice.get())]
+        except (ValueError, IndexError):
+            idx = -1
+        if idx < 0 or idx >= len(self.csv_rows):
+            return dict(columns)
+        return core.custom_values(self.csv_rows[idx], columns)
+
     def update_live_preview(self) -> None:
         t = self.theme
         name, email, company, role, title = self._selected_preview_recruiter()
+        extra = self._selected_preview_extra()
         sender_name = self.var_sender_name.get().strip() or "Your Name"
         spec = core.get_provider_spec(self.var_provider.get())
         _, disp_addr, _ = self._credentials_ready_summary()
@@ -411,8 +429,20 @@ class TargetsMixin:
                 title=title,
                 signature=self._current_signature(),
                 rng=rng,
+                extra=extra,
             )
-            self.preview_err_banner.pack_forget()
+            blank = core.missing_custom_values(subject_tpl, body_tpl, extra)
+            if blank:
+                cols = self._custom_columns()
+                names = ", ".join(f"'{cols.get(k, k)}'" for k in blank)
+                self.preview_err_banner.configure(
+                    text=f"This contact's {names} is empty, so they'll be skipped when you send. "
+                    "Fill it in (Recruiters → Edit, or in the CSV) to email them."
+                )
+                if not self.preview_err_banner.winfo_manager():
+                    self.preview_err_banner.pack(fill="x", pady=(0, self._s(8)), before=self.preview_meta_frame)
+            else:
+                self.preview_err_banner.pack_forget()
             self.pv_subj_lbl.configure(text=subj or "(Empty subject)", fg=t["text"] if subj else t["danger"])
             rendered = body.rstrip("\n")
         except ValueError as exc:

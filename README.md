@@ -80,6 +80,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
 - **Templates Tab & Multiple CVs**:
   - Manage multiple templates (`email_template.txt`, `templates/founder_eng.txt`, `templates/internship.txt`, `templates/full_time.txt`, `templates/follow_up.txt`, `templates/final_nudge.txt`, plus your own).
   - Clickable placeholder chips (`{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`) and `[[option A|option B]]` phrasing variations with a **Shuffle** preview button.
+  - **Your own placeholders**: any extra column in your contacts CSV works in a template under its header name, so a column `event` fills `{event}` and `Referred By` fills `{referred_by}`. They get their own chips under **From CSV**, and **Add/Edit Recruiter** has a box for each one. A contact with that column empty is skipped when you send, so nobody gets an email with a gap in it.
   - **Per-template PDF overrides (`PDF ▾`)**: attach a different CV PDF per template (e.g. a startup CV for `Founder Eng` and a standard CV for `Default`, or `No PDF`), stored locally in `template_pdfs.json` (gitignored) — works automatically with **`Auto-match by title`** batches.
   - Live readability, word count, spam hints, UK/US spelling check with 1-click **`resume → CV`** swap, and Gmail-style `multipart/alternative` (`text/plain` + clean sans-serif `text/html`) rendering across Gmail, Outlook, Proton Mail, and Apple Mail.
 - **Pre-Send Safety Checks**:
@@ -256,7 +257,7 @@ The desktop app leaves the `*_PASSWORD` keys blank and keeps the passwords in th
 
 ### `recruiters.csv` (contacts)
 
-UTF-8 CSV with a header row. Header names are matched case-insensitively, and any extra columns are kept untouched.
+UTF-8 CSV with a header row. Header names are matched case-insensitively, and any extra columns are kept untouched and can be used in templates (see [Templates](#templates-email_templatetxt-templatestxt)).
 
 | Column | Required? | Meaning |
 | --- | --- | --- |
@@ -280,6 +281,7 @@ Append-only, one row per attempt, columns `timestamp,date,email,name,company,rol
 
 - Line 1 must be `Subject: ...`; the body starts after it (one blank line after the subject is optional).
 - Placeholders: `{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`. Write `{{` and `}}` for literal braces.
+- Your own placeholders: every other column in `recruiters.csv` can be used too. Its name is the header in lower case with spaces and punctuation turned into `_` (`Event` → `{event}`, `Referred By` → `{referred_by}`, `LinkedIn` → `{linkedin}`). `email`, `status`, `sent_at` and `notes` are left out, so private notes can't end up in an email by mistake, and a header starting with a digit is skipped. If a contact's cell is empty, the preview says so and sending skips that contact (the app asks first; the command line lists them under *Skipped*) until it's filled in.
 - Variations: `[[option A|option B|option C]]` picks one option at random per email. Options can contain placeholders; blocks can't be nested.
 - A file name containing `follow` (e.g. `follow_up.txt`) marks it as a follow-up template, which skips the PDF by default. One containing `nudge` (e.g. `final_nudge.txt`) is the final nudge, the last email of a sequence.
 
