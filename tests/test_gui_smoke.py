@@ -197,6 +197,7 @@ class DesktopAppSmokeTest(unittest.TestCase):
         class FakeEditor:
             def __init__(self, *args, initial=None, **kwargs):
                 self.result = dict(initial, email="amie@acme.com")
+                self.extra_result = {}
 
         app.rec_tree.selection_set("0")
         with mock.patch("gui.contacts.RecruiterDialog", FakeEditor), mock.patch.object(app.root, "wait_window"):
@@ -419,6 +420,64 @@ class DesktopAppSmokeTest(unittest.TestCase):
             editor._open_guesser()
         self.assertEqual(editor.vars["email"].get(), "akhan@starlingbank.com")
         editor.destroy()
+
+    def test_csv_columns_as_placeholders(self):
+        import send_emails as core
+        from gui.dialogs import RecruiterDialog
+
+        app = self.app
+        snap = app._snapshot_csv()
+
+        def restore():
+            app.csv_fieldnames, app.csv_col_map, app.csv_rows = snap
+            app.refresh_all_indicators()
+
+        self.addCleanup(restore)
+        app._ensure_optional_column("Event")
+        app.csv_rows[0]["Event"] = "Fintech Week"
+        app.refresh_all_indicators()
+        app.show_view("template")
+        self.root.update()
+        chips = [getattr(w, "button", w).cget("text") for w in app.tpl_csv_chip_row.winfo_children()]
+        self.assertEqual(chips, ["From CSV:", "{linkedin}", "{event}"])
+
+        # The preview fills the column in, and warns about a contact who has it empty.
+        app.var_subject.set("After {event}")
+        app.body_text.delete("1.0", "end")
+        app.body_text.insert("1.0", "Hi {first_name}, we met at {event}.\n")
+        self.addCleanup(app.load_template_into_editor)
+        names = list(app.preview_combo.cget("values"))
+        app.var_preview_choice.set(names[0])
+        app.update_live_preview()
+        self.assertEqual(app.pv_subj_lbl.cget("text"), "After Fintech Week")
+        self.assertFalse(app.preview_err_banner.winfo_manager())
+        app.var_preview_choice.set(names[1])
+        app.update_live_preview()
+        self.assertIn("'Event' is empty", app.preview_err_banner.cget("text"))
+
+        # Sending offers to skip the contact with nothing in the column.
+        recs = [
+            core.RecruiterRow(0, 2, "Sam Okafor", "sam@monzo.com", "Monzo", "", "", "", extra={"event": "Fintech Week"}),
+            core.RecruiterRow(1, 3, "Aisha Khan", "aisha@starling.com", "Starling", "", "", "", extra={"event": ""}),
+        ]
+        tpl = ("After {event}", "We met at {event}.\n", "Default", app.template_path)
+        with mock.patch("gui.tasks.messagebox") as box:
+            box.askyesno.return_value = True
+            kept = app._drop_missing_details(recs, lambda rec: tpl)
+        self.assertEqual([r.name for r in kept], ["Sam Okafor"])
+        self.assertIn("Aisha Khan <aisha@starling.com>: no Event", box.askyesno.call_args.args[1])
+        with mock.patch("gui.tasks.messagebox") as box:
+            self.assertIsNone(app._drop_missing_details(recs[1:], lambda rec: tpl))
+            box.showwarning.assert_called_once()
+
+        # Add/Edit Recruiter shows the CSV's own columns so they can be filled in.
+        self.assertEqual(app._dialog_extra_columns(), ["Event"])
+        editor = RecruiterDialog(self.root, app.ui_font, app.theme, 1.0, title="Edit Recruiter",
+                                 initial={"name": "Aisha Khan", "company": "Starling"}, extra_fields={"Event": ""})
+        self.root.update()
+        editor.extra_vars["Event"].set("  HackLDN ")
+        editor._on_save()
+        self.assertEqual(editor.extra_result, {"Event": "HackLDN"})
 
     def test_domain_check_before_send(self):
         import send_emails as core

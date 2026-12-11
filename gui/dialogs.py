@@ -79,6 +79,8 @@ class TemplateNameDialog(tk.Toplevel):
 class RecruiterDialog(tk.Toplevel):
     """Modal dialog for adding or editing a single recruiter row."""
 
+    MAX_EXTRA_FIELDS = 6
+
     def __init__(
         self,
         parent: tk.Misc,
@@ -89,7 +91,9 @@ class RecruiterDialog(tk.Toplevel):
         title: str,
         initial: dict[str, str] | None = None,
         known_contacts: list[tuple[str, str, str]] | None = None,
+        extra_fields: dict[str, str] | None = None,
     ) -> None:
+        """extra_fields: the CSV's own columns ({header: current value}) to edit too."""
         super().__init__(parent)
         s = lambda px: max(1, int(round(px * scale)))
         self._ui_font, self._theme, self._scale = ui_font, theme, scale
@@ -102,6 +106,7 @@ class RecruiterDialog(tk.Toplevel):
         apply_windows_titlebar_style(self, theme)
 
         self.result: dict[str, str] | None = None
+        self.extra_result: dict[str, str] = {}
         init = initial or {}
 
         container = tk.Frame(self, bg=theme["surface"], padx=s(24), pady=s(18))
@@ -155,6 +160,29 @@ class RecruiterDialog(tk.Toplevel):
                 entry.pack(fill="x", ipady=s(3))
             if first_entry is None:
                 first_entry = entry
+
+        # The CSV's own columns ({event}, {referrer}...), two to a line; more than six stay in the CSV.
+        extra = dict(extra_fields or {})
+        self.extra_vars: dict[str, tk.StringVar] = {}
+        if extra:
+            shown = list(extra.items())[:self.MAX_EXTRA_FIELDS]
+            hdr = tk.Frame(container, bg=theme["surface"])
+            hdr.pack(fill="x", pady=(s(2), 2))
+            tk.Label(hdr, text="Your CSV columns", bg=theme["surface"], fg=theme["text"], font=(ui_font, 9, "bold")).pack(side="left")
+            hidden = len(extra) - len(shown)
+            hint = "fill them in to use them in templates" if not hidden else f"+{hidden} more: edit those in the CSV"
+            tk.Label(hdr, text=hint, bg=theme["surface"], fg=theme["text_muted"], font=(ui_font, 8)).pack(side="right")
+            grid = tk.Frame(container, bg=theme["surface"])
+            grid.pack(fill="x", pady=(0, s(8)))
+            grid.columnconfigure(0, weight=1, uniform="extra")
+            grid.columnconfigure(1, weight=1, uniform="extra")
+            for i, (header, value) in enumerate(shown):
+                cell = tk.Frame(grid, bg=theme["surface"])
+                cell.grid(row=i // 2, column=i % 2, sticky="ew", padx=(0, s(6)) if i % 2 == 0 else (s(6), 0), pady=(0, s(6)))
+                tk.Label(cell, text=header, bg=theme["surface"], fg=theme["text_secondary"], font=(ui_font, 8, "bold"), anchor="w").pack(fill="x")
+                var = tk.StringVar(value=value)
+                ttk.Entry(cell, textvariable=var, width=20, font=(ui_font, 9)).pack(fill="x", ipady=s(2))
+                self.extra_vars[header] = var
 
         status_row = tk.Frame(container, bg=theme["surface"])
         status_row.pack(fill="x", pady=(0, s(8)))
@@ -263,6 +291,7 @@ class RecruiterDialog(tk.Toplevel):
             "notes": notes,
             "status": status,
         }
+        self.extra_result = {header: var.get().strip() for header, var in self.extra_vars.items()}
         self.destroy()
 
 

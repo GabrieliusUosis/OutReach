@@ -75,7 +75,7 @@ class TemplatesViewMixin:
             FlatButton(chip_row1, token, lambda tok=token: self._insert_placeholder(tok), t, variant="chip", font_spec=(self.mono_font, 8), padx=self._s(6), pady=1).pack(side="left", padx=(0, self._s(4)))
 
         chip_row2 = tk.Frame(ed_card.body, bg=t["surface"])
-        chip_row2.pack(fill="x", pady=(0, self._s(10)))
+        chip_row2.pack(fill="x", pady=(0, self._s(4)))
         tk.Label(chip_row2, text="More:", bg=t["surface"], fg=t["text_muted"], font=(self.ui_font, 8, "bold")).pack(side="left", padx=(0, self._s(8)))
         for label_tok, insert_tok in (
             ("{title}", "{title}"),
@@ -89,6 +89,11 @@ class TemplatesViewMixin:
                 self._tip(cb, "Inserts your name + GitHub/LinkedIn/Portfolio links from Settings")
             elif label_tok == "[[A|B]]":
                 self._tip(cb, "Picks one wording at random per recipient so emails stay varied")
+
+        # One chip per extra CSV column (filled in by _refresh_csv_chips whenever the CSV changes)
+        self.tpl_csv_chip_row = tk.Frame(ed_card.body, bg=t["surface"])
+        self.tpl_csv_chip_row.pack(fill="x", pady=(0, self._s(10)))
+        self._refresh_csv_chips()
 
         hdr_body = tk.Frame(ed_card.body, bg=t["surface"])
         hdr_body.pack(fill="x", pady=(0, 3))

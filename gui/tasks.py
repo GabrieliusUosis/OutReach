@@ -134,11 +134,11 @@ class TasksMixin:
             if not default_path.is_file():
                 return (editor_subject, editor_body), fdr_lbl, None, None
             rec_subj, rec_body = core.load_template(default_path)
-            core.validate_template_syntax(rec_subj, rec_body)
+            core.validate_template_syntax(rec_subj, rec_body, self._custom_columns())
             return (rec_subj, rec_body), "Default", (editor_subject, editor_body), fdr_lbl
 
         fdr_subj, fdr_body = core.load_template(fdr_path)
-        core.validate_template_syntax(fdr_subj, fdr_body)
+        core.validate_template_syntax(fdr_subj, fdr_body, self._custom_columns())
         return (editor_subject, editor_body), active_lbl, (fdr_subj, fdr_body), fdr_lbl
 
     def _sequence_step_templates(self, editor_subject: str, editor_body: str) -> dict[int, tuple[str, str, str, Path]]:
@@ -156,7 +156,7 @@ class TasksMixin:
         other = self._find_followup_template_path() if nudge_open else self._find_final_nudge_template_path()
         if other is not None and other != active:
             subj, body = core.load_template(other)
-            core.validate_template_syntax(subj, body)
+            core.validate_template_syntax(subj, body, self._custom_columns())
             steps[other_step] = (subj, body, core.template_label(other), other)
         return steps
 
@@ -429,6 +429,50 @@ class TasksMixin:
                     self._set_busy(False)
         return box.get("value")
 
+    def _drop_missing_details(
+        self,
+        recs: list[core.RecruiterRow],
+        pick_tpl: Callable[[core.RecruiterRow], tuple[str, str, str, Path]],
+    ) -> list[core.RecruiterRow] | None:
+        """Offer to skip contacts with nothing in a CSV column their template uses (their email
+        would have a gap in it). Returns the contacts to send to, or None to cancel the send."""
+        cols = self._custom_columns()
+        blanks: dict[int, list[str]] = {}
+        for rec in recs:
+            st, bt, _, _ = pick_tpl(rec)
+            missing = core.missing_custom_values(st, bt, rec.extra)
+            if missing:
+                blanks[rec.row_index] = [cols.get(k, k) for k in missing]
+        if not blanks:
+            return recs
+        bad = [r for r in recs if r.row_index in blanks]
+        good = [r for r in recs if r.row_index not in blanks]
+        lines = "\n".join(f"•  {r.name} <{r.email}>: no {', '.join(blanks[r.row_index])}" for r in bad[:8])
+        if len(bad) > 8:
+            lines += f"\n…and {len(bad) - 8} more"
+        fix = "Fill in the column (double-click a row to edit it, or edit the CSV) and try again."
+        if not good:
+            messagebox.showwarning(
+                "Details Missing",
+                f"Your template uses a column that's empty for {'this contact' if len(bad) == 1 else 'these contacts'}:\n\n"
+                f"{lines}\n\n{fix}",
+                parent=self.root,
+            )
+            self._set_status("Not sent: details the template needs are missing.", self.theme["text_secondary"])
+            return None
+        go = messagebox.askyesno(
+            "Some Details Missing",
+            f"Your template uses a column that's empty for {len(bad)} of {len(recs)} contacts, "
+            f"so their email would have a gap in it:\n\n{lines}\n\n"
+            f"Skip {'it' if len(bad) == 1 else 'them'} and continue with the other {len(good)}?\n\n{fix}",
+            parent=self.root,
+        )
+        if not go:
+            return None
+        for r in bad:
+            self.append_log(f"Skipped {r.name} <{r.email}>: no {', '.join(blanks[r.row_index])}", "warn")
+        return good
+
     def _drop_undeliverable(self, recs: list[core.RecruiterRow]) -> list[core.RecruiterRow] | None:
         """Look up each recipient's email domain and offer to skip the ones that would bounce.
         Returns the contacts to send to, or None to cancel the send."""
@@ -488,6 +532,7 @@ class TasksMixin:
             rec_pair, rec_label, fdr_pair, fdr_label = self._resolve_batch_templates(subject_tpl, body_tpl)
             rec_tpl_path, fdr_tpl_path = self._resolve_batch_template_paths()
             name, _email, company, role, title = self._selected_preview_recruiter()
+            extra = self._selected_preview_extra()
             if fdr_pair is not None and fdr_label is not None and fdr_tpl_path is not None and is_founder_or_eng_title(title):
                 used_subj_tpl, used_body_tpl, used_tpl_label, used_tpl_path = fdr_pair[0], fdr_pair[1], f"{fdr_label} (auto)", fdr_tpl_path
             else:
@@ -507,12 +552,18 @@ class TasksMixin:
                 sender_name=cfg.sender_name,
                 title=title,
                 signature=cfg.signature,
+                extra=extra,
             )
         except (ValueError, FileNotFoundError) as exc:
             messagebox.showerror("Cannot Send Test Email", str(exc), parent=self.root)
             return
 
         test_warns: list[str] = []
+        blank = core.missing_custom_values(used_subj_tpl, used_body_tpl, extra)
+        if blank:
+            cols = self._custom_columns()
+            names = ", ".join(f"'{cols.get(k, k)}'" for k in blank)
+            test_warns.append(f"This contact's {names} is empty, so the email has a gap (a real send skips them).")
         tw = core.check_email_typo(test_to)
         if tw:
             test_warns.append(tw)
@@ -612,7 +663,7 @@ class TasksMixin:
             cap = min(day_cap, run_limit) if run_limit is not None else day_cap
             to_send = pending[:cap]
 
-            core.validate_template_syntax(subject_tpl, body_tpl)
+            core.validate_template_syntax(subject_tpl, body_tpl, self._custom_columns())
         except (ValueError, FileNotFoundError) as exc:
             messagebox.showerror("Cannot Start Send", str(exc), parent=self.root)
             return
@@ -668,7 +719,12 @@ class TasksMixin:
                 sender_name=cfg.sender_name,
                 title=rec.title,
                 signature=sig_text,
+                extra=rec.extra,
             )
+
+        to_send = self._drop_missing_details(to_send, pick_tpl)
+        if to_send is None:
+            return
 
         pdf_cache: dict[Path | None, tuple[bytes | None, str | None, str]] = {}
         item_templates: list[str] = []
