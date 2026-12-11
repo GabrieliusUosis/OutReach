@@ -207,6 +207,19 @@ class SchedulerMixin:
                 self._note_not_sent(batch, entry, reasons[entry.rec.email.lower()])
             ready = [e for e in ready if e.rec.email.lower() not in reasons]
 
+        limit = batch.cfg.company_daily_limit
+        if limit > 0:
+            counts = dict(self.company_sent_today)
+            within: list[BatchEntry] = []
+            for entry in ready:
+                key = core.company_key(entry.rec.company)
+                if key and counts.get(key, 0) >= limit:
+                    self._note_not_sent(batch, entry, f"already {limit} email(s) to {entry.rec.company} today")
+                    continue
+                counts[key] = counts.get(key, 0) + 1
+                within.append(entry)
+            ready = within
+
         room = max(0, batch.cfg.daily_limit - self.sent_today)
         for entry in ready[room:]:
             self._note_not_sent(batch, entry, f"daily limit of {batch.cfg.daily_limit} reached")

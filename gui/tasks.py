@@ -658,10 +658,25 @@ class TasksMixin:
                 ):
                     return
                 schedule_mode = True
+            # No company gets more than its daily share (today's earlier sends count when sending now).
+            kept, held = core.hold_for_company_cap(
+                pending, cfg.company_daily_limit, {} if schedule_mode else self.company_sent_today
+            )
+            if not kept and not schedule_mode:
+                if not messagebox.askyesno(
+                    "Company Limit Reached",
+                    f"Every ready contact is at a company that already got {cfg.company_daily_limit} "
+                    f"email(s) today: {core.describe_held(held)}.\n\n"
+                    "Schedule this batch for another day instead? (Or change 'Per company' in Settings.)",
+                    parent=self.root,
+                ):
+                    return
+                schedule_mode = True
+                kept, held = core.hold_for_company_cap(pending, cfg.company_daily_limit)
             # A scheduled batch can use a whole day's allowance; it's checked again on the day it goes out.
             day_cap = cfg.daily_limit if schedule_mode else remaining
             cap = min(day_cap, run_limit) if run_limit is not None else day_cap
-            to_send = pending[:cap]
+            to_send = kept[:cap]
 
             core.validate_template_syntax(subject_tpl, body_tpl, self._custom_columns())
         except (ValueError, FileNotFoundError) as exc:
@@ -749,6 +764,11 @@ class TasksMixin:
 
         rendered_items = [(rec, *render_one(rec)) for rec in to_send]
         safety_warnings = self._collect_safety_warnings(rendered_items, item_has_pdf)
+        if held:
+            safety_warnings.append(
+                f"{len(held)} contact(s) held for another day so no company gets more than "
+                f"{cfg.company_daily_limit} email(s) {'that day' if schedule_mode else 'today'}: {core.describe_held(held)}"
+            )
         has_variations = (
             "[[" in rec_pair[0]
             or "[[" in rec_pair[1]

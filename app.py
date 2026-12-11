@@ -173,6 +173,7 @@ class OutreachApp(
         self.logged_sent_emails: set[str] = set()
         self.latest_sent_map: dict[str, str] = {}
         self.sent_today: int = 0
+        self.company_sent_today: dict[str, int] = {}  # emails per company (core.company_key) today
         self.template_dirty: bool = False
         self._loading_template: bool = False
         self._last_template_widget: tk.Widget | None = None
@@ -248,6 +249,7 @@ class OutreachApp(
         self.var_resume_path = tk.StringVar()
         self.var_default_role = tk.StringVar()
         self.var_daily_limit = tk.StringVar()
+        self.var_company_limit = tk.StringVar(value=str(core.DEFAULT_COMPANY_DAILY_LIMIT))
         self.var_min_delay = tk.StringVar()
         self.var_max_delay = tk.StringVar()
         self.var_followup_days = tk.StringVar(value=str(core.DEFAULT_FOLLOWUP_DAYS))
@@ -306,6 +308,7 @@ class OutreachApp(
         self.var_ignore_log.trace_add("write", lambda *_: self._if_ready(self.refresh_all_indicators))
         self.var_resume_path.trace_add("write", lambda *_: self._if_ready(self._update_settings_resume_hint))
         self.var_daily_limit.trace_add("write", lambda *_: self._if_ready(self._update_settings_limit_hint))
+        self.var_company_limit.trace_add("write", lambda *_: self._if_ready(self.refresh_send_summary))
         self.var_followup_days.trace_add("write", lambda *_: self._if_ready(self.refresh_recruiter_table))
         self.var_final_nudge_days.trace_add("write", lambda *_: self._if_ready(self.refresh_recruiter_table))
 
@@ -437,6 +440,7 @@ class OutreachApp(
         existing = read_env_dict(self.env_path)
         merged = dict(existing)
         merged.setdefault("DAILY_LIMIT", self.var_daily_limit.get().strip() or str(core.DEFAULT_DAILY_LIMIT))
+        merged.setdefault("COMPANY_DAILY_LIMIT", str(self._safe_company_limit()))
         merged.setdefault("MIN_DELAY_SECONDS", self.var_min_delay.get().strip() or str(int(core.DEFAULT_MIN_DELAY)))
         merged.setdefault("MAX_DELAY_SECONDS", self.var_max_delay.get().strip() or str(int(core.DEFAULT_MAX_DELAY)))
         merged.setdefault("FOLLOWUP_DAYS", self.var_followup_days.get().strip() or str(core.DEFAULT_FOLLOWUP_DAYS))

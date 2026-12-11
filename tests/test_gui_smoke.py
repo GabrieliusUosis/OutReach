@@ -626,6 +626,57 @@ class DesktopAppSmokeTest(unittest.TestCase):
             self.assertIn("1 sent", message)
             self.assertIn(f"{second}>: marked 'replied' since you scheduled it", message)
 
+    def test_per_company_daily_cap(self):
+        import schedule
+        import send_emails as core
+        from gui.scheduler import BatchEntry, ScheduledBatch
+
+        app = self.app
+        self.addCleanup(self._restore_snapshot, app._snapshot_csv())
+        self.addCleanup(lambda: app.log_path.unlink(missing_ok=True))
+        self.addCleanup(app.var_company_limit.set, app.var_company_limit.get())
+        self.addCleanup(app.var_check_domains.set, app.var_check_domains.get())
+        app.var_check_domains.set(False)
+        c = app.csv_col_map
+        for who in ("amie", "ben", "cal"):
+            row = {f: "" for f in app.csv_fieldnames}
+            row[c["name"]], row[c["email"]], row[c["company"]] = f"{who.title()} Box", f"{who}@monzo.com", "Monzo"
+            app.csv_rows.append(row)
+        today = dt.date.today().isoformat()
+        app.log_path.write_text(
+            "timestamp,date,email,name,company,role,status,error,template\n"
+            f"{today} 09:00:00,{today},zed@monzo.com,Zed,Monzo Ltd,,sent,,Default\n",
+            encoding="utf-8",
+        )
+        app.var_company_limit.set("2")
+        app.refresh_all_indicators()
+        app.refresh_send_summary()
+        self.assertEqual(app.metric_batch[0].cget("text"), "1")  # one more to Monzo today, the rest wait
+        self.assertEqual(app.metric_batch[1].cget("text"), "2 deferred (2 by per-company cap)")
+
+        # A scheduled batch is checked again when it goes out.
+        cfg = app._current_config(use_send_delays=True)
+        entries = [
+            BatchEntry(core.RecruiterRow(0, 0, r[c["name"]], r[c["email"]], "Monzo", "", "", ""), "Hi", "Body", (None, None, "None"), "Default")
+            for r in app.csv_rows[-3:]
+        ]
+        now = dt.datetime.now().replace(microsecond=0)
+        plan = schedule.SchedulePlan(
+            emails=[e.rec.email for e in entries], times=[now] * 3,
+            created=now - dt.timedelta(minutes=1), spread=False, template="Default",
+        )
+        batch = ScheduledBatch(plan, cfg, {e.rec.email: e for e in entries}, "Default")
+        ready = app._recheck_scheduled(batch, plan.emails)
+        self.assertEqual([e.rec.email for e in ready], ["amie@monzo.com"])
+        self.assertEqual(batch.not_sent, [
+            "Ben Box <ben@monzo.com>: already 2 email(s) to Monzo today",
+            "Cal Box <cal@monzo.com>: already 2 email(s) to Monzo today",
+        ])
+
+        app.var_company_limit.set("0")  # no limit
+        app.refresh_send_summary()
+        self.assertEqual(app.metric_batch[0].cget("text"), "3")
+
     def test_schedule_restore_after_restart(self):
         import schedule
 

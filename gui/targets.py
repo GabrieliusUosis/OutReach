@@ -543,7 +543,8 @@ class TargetsMixin:
             except ValueError:
                 batch_cap = 0
 
-        to_send_count = min(len(pending), batch_cap)
+        kept, held = core.hold_for_company_cap(pending, self._safe_company_limit(), self.company_sent_today)
+        to_send_count = min(len(kept), batch_cap)
         mn, mx = self._safe_delays()
         eta_str = (
             f"{core.format_duration((to_send_count - 1) * mn)} – {core.format_duration((to_send_count - 1) * mx)}"
@@ -557,7 +558,11 @@ class TargetsMixin:
 
         self.metric_batch[0].configure(text=str(to_send_count))
         deferred = len(pending) - to_send_count
-        self.metric_batch[1].configure(text=f"{deferred} deferred for later" if deferred > 0 else "Within cap")
+        if held:
+            batch_note = f"{deferred} deferred ({len(held)} by per-company cap)"
+        else:
+            batch_note = f"{deferred} deferred for later" if deferred > 0 else "Within cap"
+        self.metric_batch[1].configure(text=batch_note)
 
         self.metric_today[0].configure(text=f"{self.sent_today} / {daily_limit}")
         self.metric_today[1].configure(text=f"{remaining} remaining today")
