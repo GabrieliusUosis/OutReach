@@ -236,6 +236,10 @@ jobs:
             All files (`.env`, `.outlook_token.json`, `recruiters.csv`, `sent_log.csv`, your CV PDFs) stay **100% locally** on your computer.
 
             ### Highlights
+            - **Schedule sends** for later or spread them across the day, **follow-up sequences** that stop on their own, and **bounce detection**
+            - **No more than 2 emails to one company a day** (adjustable), plus a **domain check** and an **email guesser** before you send
+            - **Import from Excel**, use **any CSV column as a placeholder**, and track **job links and application deadlines** with calendar reminders
+            - **Email passwords in the system keychain**; new **Intel Mac**, **AppImage** and **.deb** downloads
             - **Stats tab**: reply rate, emails sent per week, and replies by company and by template, all worked out on your computer
             - **Back Up Data** in one click (passwords left out) and **Check for Updates** in Settings
             - **Notices replies automatically**: checks your inbox read-only (Gmail, Outlook, Proton Mail Bridge), marks people ★ Replied and stops their follow-ups
