@@ -373,6 +373,7 @@ def write_env_file(env_path: Path, data: dict[str, str], *, passwords_in: str = 
             f"RESUME_PATH={format_env_value(data.get('RESUME_PATH', ''))}",
             f"DEFAULT_ROLE={format_env_value(data.get('DEFAULT_ROLE', core.DEFAULT_ROLE_FALLBACK))}",
             f"DAILY_LIMIT={format_env_value(data.get('DAILY_LIMIT', str(core.DEFAULT_DAILY_LIMIT)))}",
+            f"COMPANY_DAILY_LIMIT={format_env_value(data.get('COMPANY_DAILY_LIMIT', str(core.DEFAULT_COMPANY_DAILY_LIMIT)))}",
             f"MIN_DELAY_SECONDS={format_env_value(data.get('MIN_DELAY_SECONDS', str(int(core.DEFAULT_MIN_DELAY))))}",
             f"MAX_DELAY_SECONDS={format_env_value(data.get('MAX_DELAY_SECONDS', str(int(core.DEFAULT_MAX_DELAY))))}",
             f"FOLLOWUP_DAYS={format_env_value(data.get('FOLLOWUP_DAYS', str(core.DEFAULT_FOLLOWUP_DAYS)))}",
