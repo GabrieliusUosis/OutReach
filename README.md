@@ -78,6 +78,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - **Job postings & deadlines**: Add/Edit Recruiter has boxes for the job posting's link and the application deadline (type it as `2027-01-31`, `31/01/2027` or `31 Jan 2027`; numeric dates are day first). The **Deadline** column shows how long is left (`31 Jan · in 5 days`, `closed`) and sorts soonest first, right-click a contact to **Open Job Posting ↗**, and Review & Send warns if you're about to email someone whose job has closed. Imports recognise columns such as *Closing Date*, *Apply By* or *Job URL*.
   - **Guess…** (next to the email field when adding or editing a contact) suggests likely addresses such as `first.last@`, `flast@` and `first@` for the company's domain. If you already have contacts at that company, it reuses their domain and puts their format first; otherwise it guesses the domain from the company name for you to check. Works offline: nothing is looked up or sent.
   - **Import / Paste** directly from Excel/Google Sheets/CSV, or LinkedIn's `Connections.csv` export (Settings → Data privacy → Get a copy of your data → Connections), with automatic duplicate skipping, column sorting, **Undo ↩ (`Ctrl+Z`)**, and easy unselection (**`Clear`**, click empty space, `Escape`, or right-click).
+  - **Merge an Excel file**: **Merge CSV / Excel File…** opens `.xlsx` workbooks as well as CSVs, with no copying and pasting. OutReach uses the first sheet with a header row it recognises (so a notes tab in front doesn't get in the way), matches the columns by name as it does for CSVs, and shows numbers as typed (`2026`, not `2026.0`). It reads the values Excel last saved; formatting is ignored. Old `.xls` files aren't supported: save them as `.xlsx` or CSV first.
 - **Templates Tab & Multiple CVs**:
   - Manage multiple templates (`email_template.txt`, `templates/founder_eng.txt`, `templates/internship.txt`, `templates/full_time.txt`, `templates/follow_up.txt`, `templates/final_nudge.txt`, plus your own).
   - Clickable placeholder chips (`{greeting}`, `{first_name}`, `{name}`, `{company}`, `{title}`, `{role}`, `{sender_name}`, `{signature}`) and `[[option A|option B]]` phrasing variations with a **Shuffle** preview button.
@@ -89,6 +90,7 @@ Double-click **`build_exe.bat`** (uses PyInstaller with `OutReach.spec` and neve
   - **Placeholder guard**: catches forgotten `[Company]`, `<insert name>`, `TODO`, `TBD`, `FIXME`, `XXX`, or stray `{braces}` (while ignoring valid `[[option A|option B]]` variations).
   - **Bounce-typo checker**: flags suspicious addresses like `@gamil.com`, `@gmial.com`, `@outlok.com`, `@protonmial.com`, `.con`, `.co.u`, double dots (`..`), trailing dots, or stray spaces — with suggested fixes.
   - **Email domain check**: before a live batch, OutReach looks up each recipient's domain in DNS (just the domain, such as `monzo.com`, never the full address) and offers to skip addresses that would bounce because the domain doesn't exist or can't receive email, like `@starlingbnak.com`. Skipped rows are left as they are so you can fix them. It uses your computer's DNS settings, takes a moment, and is skipped silently when you're offline; turn it off in Settings. The CLI skips those addresses with a `[SKIP]` line, and `--dry-run` warns about them.
+  - **Per-company cap**: no company gets more than 2 emails from you in a day (change **Per company** in Settings, or `0` for no limit). Recruiters at the same firm compare notes, and a burst from one sender looks like spam. The first contacts at each company go first; the rest stay ready for another day, and the Send screen shows how many are held back. Company names are compared ignoring case, punctuation and endings like *Ltd* or *Inc*, and today's earlier emails count. A scheduled batch is checked again on the day it goes out.
 - **Send Tab**:
   - Send to **All ready recruiters**, **Selected rows only** (with opt-in follow-up resend while keeping `replied`, other stage & `skip` rows protected), or **1-click `Queue Follow-ups`**.
   - **Auto-match by title** automatically sends `Founder Eng` to Founders/CTOs/CEOs/Engineering leaders and your chosen template to recruiters (pauses on `Follow Up` templates). Switching to a `Follow Up` template automatically unchecks `Attach PDF` and restores it when switching back.
@@ -171,6 +173,7 @@ python send_emails.py --send --limit 5
 | `--auto-template` | Auto-use `templates/founder_eng.txt` for Founders/CTOs/Eng leaders |
 | `--limit 10` | Cap how many emails send in this single run |
 | `--daily-limit 25` | Override `DAILY_LIMIT` for today |
+| `--company-limit 3` | Override `COMPANY_DAILY_LIMIT` (most emails to one company per day; `0` = no limit) |
 | `--min-delay 30 --max-delay 75` | Override random delay range (seconds) |
 | `--greeting "Hello"` | Override automatic time-of-day greeting |
 | `--resume path/to/cv.pdf` | Override `RESUME_PATH` |
@@ -243,6 +246,7 @@ The desktop app leaves the `*_PASSWORD` keys blank and keeps the passwords in th
 | `RESUME_PATH` | Default PDF to attach (relative to the data folder, or absolute) | `resume.pdf` |
 | `DEFAULT_ROLE` | Used for `{role}` when a contact's role is blank | `jobs or internships` |
 | `DAILY_LIMIT`, `MIN_DELAY_SECONDS`, `MAX_DELAY_SECONDS` | Sending limits | `30`, `25`, `60` |
+| `COMPANY_DAILY_LIMIT` | Most emails to one company per day; the rest wait for another day. `0` = no limit | `2` |
 | `FOLLOWUP_DAYS` | Days after the first email before an unanswered contact is due a follow-up | `7` |
 | `FINAL_NUDGE_DAYS` | Days after the follow-up before the final nudge (`0` = no final nudge) | `7` |
 | `SIGNATURE_GITHUB`, `SIGNATURE_LINKEDIN`, `SIGNATURE_PORTFOLIO` | Links used in `{signature}` | — |
@@ -301,6 +305,7 @@ A JSON object mapping a template path (relative to the data folder, `/` separato
 ## Deliverability Tips
 
 - Keep `DAILY_LIMIT` around **20–40/day** (especially on a newer account) with randomized delays (`40–90s`).
+- Don't email a whole company at once: `COMPANY_DAILY_LIMIT` (default 2) spreads contacts at the same firm over several days.
 - Verify guessed addresses before sending to avoid hard bounces.
 - Always run **Send Test** after editing a template or swapping your PDF CV.
 

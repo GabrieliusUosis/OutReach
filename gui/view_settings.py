@@ -276,6 +276,20 @@ class SettingsViewMixin:
             elif var is self.var_final_nudge_days:
                 self._tip(entry, "Days after the follow-up before a last, short nudge (the Final Nudge template). 0 = stop after one follow-up.")
 
+        company_row = tk.Frame(lim_card.body, bg=t["surface"])
+        company_row.pack(fill="x", pady=(self._s(8), 0))
+        tk.Label(company_row, text="Per company / day", bg=t["surface"], fg=t["text"], font=(self.ui_font, 8, "bold")).pack(side="left")
+        company_entry = ttk.Entry(company_row, textvariable=self.var_company_limit, width=4, font=(self.ui_font, 9))
+        company_entry.pack(side="left", padx=(self._s(8), self._s(8)), ipady=self._s(2))
+        tk.Label(
+            company_row,
+            text="the rest wait for another day (0 = no limit)",
+            bg=t["surface"],
+            fg=t["text_muted"],
+            font=(self.ui_font, 8),
+        ).pack(side="left")
+        self._tip(company_entry, "Most emails to one company in a day. Recruiters at the same firm compare notes, and a burst from one sender looks like spam.")
+
         self.settings_limit_hint = tk.Label(
             lim_card.body,
             text="Recommended: 20–40 emails/day with 25–60s random delays. Follow-up badge highlights non-replied sends after N days.",

@@ -32,6 +32,7 @@ import sys
 import tempfile
 import time
 import string
+from collections import Counter
 from dataclasses import dataclass, field as dc_field
 from email.message import EmailMessage
 from email.utils import formataddr, formatdate
@@ -93,6 +94,10 @@ DEFAULT_LOG = "sent_log.csv"
 DEFAULT_ENV = ".env"
 DEFAULT_ROLE_FALLBACK = "jobs or internships"
 DEFAULT_DAILY_LIMIT = 30
+# Most emails to one company in a day: recruiters at the same firm compare notes, and a
+# burst from one sender looks like spam. 0 = no limit.
+DEFAULT_COMPANY_DAILY_LIMIT = 2
+_COMPANY_SUFFIXES = frozenset({"ltd", "limited", "inc", "incorporated", "plc", "llc", "llp", "corp", "corporation", "gmbh", "co"})
 DEFAULT_MIN_DELAY = 25.0
 DEFAULT_MAX_DELAY = 60.0
 DEFAULT_FOLLOWUP_DAYS = 7
@@ -284,6 +289,7 @@ class Config:
     outlook_client_id: str = ""
     outlook_tenant: str = DEFAULT_OUTLOOK_TENANT
     outlook_token_path: Path | None = None
+    company_daily_limit: int = DEFAULT_COMPANY_DAILY_LIMIT
 
     @property
     def provider_key(self) -> str:
@@ -1140,6 +1146,67 @@ def mark_bounced(
     return changed
 
 
+def company_key(company: str) -> str:
+    """A company name for comparing: case, punctuation and endings like Ltd or Inc ignored."""
+    words = re.sub(r"[^a-z0-9]+", " ", (company or "").casefold().replace("&", " and ")).split()
+    while len(words) > 1 and words[-1] in _COMPANY_SUFFIXES:
+        words.pop()
+    return " ".join(words)
+
+
+def company_sends_on(log_path: Path, day_str: str) -> Counter[str]:
+    """How many emails went to each company (by company_key) on day_str (YYYY-MM-DD)."""
+    counts: Counter[str] = Counter()
+    if not log_path.is_file():
+        return counts
+    with log_path.open("r", encoding="utf-8-sig", newline="") as handle:
+        for row in csv.DictReader(handle):
+            if (row.get("status") or "").strip().lower() != "sent" or (row.get("date") or "").strip() != day_str:
+                continue
+            key = company_key(row.get("company") or "")
+            if key:
+                counts[key] += 1
+    return counts
+
+
+def hold_for_company_cap(
+    recs: Iterable[RecruiterRow],
+    limit: int,
+    already: Mapping[str, int] | None = None,
+) -> tuple[list[RecruiterRow], list[RecruiterRow]]:
+    """Split contacts into (send now, hold for another day) so no company gets more than
+    `limit` emails in a day, counting `already` (today's sends per company_key). Keeps order,
+    so the first contacts at each company go first. limit <= 0 holds nobody."""
+    recs = list(recs)
+    if limit <= 0:
+        return recs, []
+    counts = Counter(already or {})
+    kept: list[RecruiterRow] = []
+    held: list[RecruiterRow] = []
+    for rec in recs:
+        key = company_key(rec.company)
+        if key and counts[key] >= limit:
+            held.append(rec)
+            continue
+        counts[key] += 1
+        kept.append(rec)
+    return kept, held
+
+
+def describe_held(held: Iterable[RecruiterRow], *, most: int = 4) -> str:
+    """'Starling Bank (3), Wise (1)': who was held back by the per-company cap."""
+    names: dict[str, str] = {}
+    counts: Counter[str] = Counter()
+    for rec in held:
+        key = company_key(rec.company)
+        names.setdefault(key, rec.company.strip())
+        counts[key] += 1
+    parts = [f"{names[k]} ({n})" for k, n in counts.most_common()]
+    if len(parts) > most:
+        parts = parts[:most] + [f"{len(parts) - most} more"]
+    return ", ".join(parts)
+
+
 def load_sent_log(log_path: Path, today_str: str) -> tuple[set[str], int]:
     """Return (set of lowercase emailed addresses, count sent today)."""
     sent_emails, sent_today, _ = load_sent_log_details(log_path, today_str)
@@ -1651,6 +1718,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=f"Max emails allowed per day across all runs (default from .env or {DEFAULT_DAILY_LIMIT}).",
     )
     parser.add_argument(
+        "--company-limit",
+        type=int,
+        default=None,
+        help="Max emails to one company per day; the rest wait for another day. 0 = no limit "
+        f"(default from .env COMPANY_DAILY_LIMIT or {DEFAULT_COMPANY_DAILY_LIMIT}).",
+    )
+    parser.add_argument(
         "--limit",
         type=int,
         default=None,
@@ -1749,8 +1823,16 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
         else parse_float_env("MAX_DELAY_SECONDS", DEFAULT_MAX_DELAY)
     )
 
+    company_limit = (
+        args.company_limit
+        if args.company_limit is not None
+        else parse_int_env("COMPANY_DAILY_LIMIT", DEFAULT_COMPANY_DAILY_LIMIT)
+    )
+
     if daily_limit < 1:
         raise ValueError("--daily-limit must be at least 1.")
+    if company_limit < 0:
+        raise ValueError("--company-limit cannot be negative (0 means no limit).")
     if args.limit is not None and args.limit < 1:
         raise ValueError("--limit must be at least 1.")
     if min_delay < 0 or max_delay < 0:
@@ -1767,6 +1849,7 @@ def build_config(args: argparse.Namespace, base_dir: Path) -> Config:
         min_delay=min_delay,
         max_delay=max_delay,
         default_role=default_role,
+        company_daily_limit=company_limit,
         signature_github=os.environ.get("SIGNATURE_GITHUB", "").strip(),
         signature_linkedin=os.environ.get("SIGNATURE_LINKEDIN", "").strip(),
         signature_portfolio=os.environ.get("SIGNATURE_PORTFOLIO", "").strip(),
@@ -1915,8 +1998,18 @@ def main(argv: list[str] | None = None) -> int:
         batch_cap = remaining_today
         if args.limit is not None:
             batch_cap = min(batch_cap, args.limit)
-        to_send = pending[:batch_cap]
+        # No company gets more than COMPANY_DAILY_LIMIT emails a day (today's earlier sends count).
+        kept, held = hold_for_company_cap(
+            pending, config.company_daily_limit, company_sends_on(log_path, today_str)
+        )
+        to_send = kept[:batch_cap]
         deferred_count = len(pending) - len(to_send)
+        held_note = (
+            f"{len(held)} held for another day so no company gets more than "
+            f"{config.company_daily_limit} email(s) today: {describe_held(held)}"
+            if held
+            else ""
+        )
 
         # Validate template placeholders early using first pending row or sample values
         preview_greeting = get_greeting(override=args.greeting)
@@ -1970,6 +2063,8 @@ def main(argv: list[str] | None = None) -> int:
                     f"\n[INFO] {len(pending)} pending recruiter(s) total; "
                     f"{len(to_send)} would send now and {deferred_count} would wait for a later run/day."
                 )
+            if held_note:
+                print(f"[INFO] {held_note}.")
 
             domain_problems = (
                 dict((e.lower(), r) for e, r in domain_check.find_undeliverable(rec.email for rec in to_send))
@@ -2106,6 +2201,14 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
+        if not to_send and held:
+            print(
+                f"\n[STOP] Every ready contact is at a company that already got {config.company_daily_limit} "
+                f"email(s) today: {describe_held(held)}. Try again tomorrow or adjust "
+                "COMPANY_DAILY_LIMIT / --company-limit."
+            )
+            return 0
+
         if config.daily_limit > 100:
             print("[WARN] Daily limit > 100 can increase spam-filter risk for cold outreach.")
 
@@ -2132,6 +2235,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Delay range:   {config.min_delay:g}s - {config.max_delay:g}s between emails")
         if deferred_count > 0:
             print(f"Deferred:      {deferred_count} remaining pending row(s) left for later.")
+        if held_note:
+            print(f"Per company:   {held_note}.")
         print("\nRecipients:")
         typo_warns: list[str] = []
         for i, rec in enumerate(to_send, start=1):

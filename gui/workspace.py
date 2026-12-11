@@ -294,6 +294,7 @@ class WorkspaceMixin:
         self.var_resume_path.set(self.env_data.get("RESUME_PATH", "resume.pdf"))
         self.var_default_role.set(self.env_data.get("DEFAULT_ROLE", core.DEFAULT_ROLE_FALLBACK))
         self.var_daily_limit.set(self.env_data.get("DAILY_LIMIT", str(core.DEFAULT_DAILY_LIMIT)))
+        self.var_company_limit.set(self.env_data.get("COMPANY_DAILY_LIMIT", str(core.DEFAULT_COMPANY_DAILY_LIMIT)))
         min_d = self.env_data.get("MIN_DELAY_SECONDS", str(int(core.DEFAULT_MIN_DELAY)))
         max_d = self.env_data.get("MAX_DELAY_SECONDS", str(int(core.DEFAULT_MAX_DELAY)))
         self.var_min_delay.set(min_d)
@@ -328,6 +329,14 @@ class WorkspaceMixin:
             return v if v >= 1 else core.DEFAULT_DAILY_LIMIT
         except ValueError:
             return core.DEFAULT_DAILY_LIMIT
+
+    def _safe_company_limit(self) -> int:
+        """Most emails to one company per day; 0 = no limit."""
+        try:
+            v = int(self.var_company_limit.get().strip())
+            return v if v >= 0 else core.DEFAULT_COMPANY_DAILY_LIMIT
+        except ValueError:
+            return core.DEFAULT_COMPANY_DAILY_LIMIT
 
     def _safe_followup_days(self) -> int:
         try:
@@ -377,6 +386,13 @@ class WorkspaceMixin:
 
         if daily_limit < 1:
             raise ValueError("Daily cap must be at least 1.")
+        raw_company = self.var_company_limit.get().strip() or str(core.DEFAULT_COMPANY_DAILY_LIMIT)
+        try:
+            company_limit = int(raw_company)
+        except ValueError as exc:
+            raise ValueError(f"Per-company limit must be a whole number (got {raw_company!r}).") from exc
+        if company_limit < 0:
+            raise ValueError("Per-company limit cannot be negative (0 means no limit).")
         if fup_days < 1:
             raise ValueError("Follow-up days must be at least 1.")
         if min_delay < 0 or max_delay < 0:
@@ -422,6 +438,7 @@ class WorkspaceMixin:
             min_delay=min_delay,
             max_delay=max_delay,
             default_role=self.var_default_role.get().strip() or core.DEFAULT_ROLE_FALLBACK,
+            company_daily_limit=company_limit,
             signature_github=sig_gh,
             signature_linkedin=sig_li,
             signature_portfolio=sig_pf,
@@ -455,6 +472,7 @@ class WorkspaceMixin:
             "RESUME_PATH": raw_resume,
             "DEFAULT_ROLE": cfg.default_role,
             "DAILY_LIMIT": str(cfg.daily_limit),
+            "COMPANY_DAILY_LIMIT": str(cfg.company_daily_limit),
             "MIN_DELAY_SECONDS": f"{cfg.min_delay:g}",
             "MAX_DELAY_SECONDS": f"{cfg.max_delay:g}",
             "FOLLOWUP_DAYS": str(self._safe_followup_days()),
@@ -792,6 +810,7 @@ class WorkspaceMixin:
     def reload_sent_log(self) -> None:
         today_str = dt.datetime.now().strftime("%Y-%m-%d")
         self.logged_sent_emails, self.sent_today, self.latest_sent_map = core.load_sent_log_details(self.log_path, today_str)
+        self.company_sent_today = core.company_sends_on(self.log_path, today_str)
         self.sent_counts = sequence.sent_counts(self.log_path)
 
     def load_csv(self, *, silent_missing: bool = False) -> None:

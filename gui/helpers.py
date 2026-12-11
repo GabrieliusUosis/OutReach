@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import jobs
 import send_emails as core
 import sequence
+import xlsx_reader
 from welcome_wizard import APP_NAME
 
 from gui.constants import HEADER_ALIASES, MANAGED_ENV_KEYS, TEMPLATES_DIR_NAME
@@ -206,8 +207,17 @@ def parse_bulk_rows(raw_text: str) -> tuple[list[dict[str, str]], int]:
     else:
         delimiter = ","
 
-    parsed_rows = list(csv.reader(io.StringIO(text), delimiter=delimiter))
-    parsed_rows = [r for r in parsed_rows if any(cell.strip() for cell in r)]
+    return records_from_rows(list(csv.reader(io.StringIO(text), delimiter=delimiter)))
+
+
+def records_from_rows(rows: list[list[str]]) -> tuple[list[dict[str, str]], int]:
+    """Turn table rows (from pasted text, a CSV or a spreadsheet) into recruiter dicts.
+
+    The header row is found by its column names (see HEADER_ALIASES); with none, columns
+    are read as name, email, company, role, LinkedIn, notes. Returns
+    (valid_records, incomplete_or_invalid_count), as parse_bulk_rows does.
+    """
+    parsed_rows = [[cell or "" for cell in r] for r in rows if any((cell or "").strip() for cell in r)]
     if not parsed_rows:
         return [], 0
 
@@ -283,8 +293,22 @@ def parse_bulk_rows(raw_text: str) -> tuple[list[dict[str, str]], int]:
     return records, invalid_count
 
 
+SPREADSHEET_SUFFIXES = (".xlsx", ".xlsm", ".xls")
+
+
 def parse_merge_csv(csv_path: Path) -> tuple[list[dict[str, str]], int]:
-    """Read an external CSV file using flexible header mapping."""
+    """Read an external CSV or Excel file using flexible header mapping.
+
+    For a workbook, the first sheet with a recognisable header row is used (so a
+    notes or summary tab in front of the contacts doesn't get in the way).
+    """
+    if csv_path.suffix.lower() in SPREADSHEET_SUFFIXES:
+        sheets = xlsx_reader.read_sheets(csv_path)
+        for _name, rows in sheets:
+            if _find_header([r for r in rows if any(c.strip() for c in r)]) is not None:
+                return records_from_rows(rows)
+        first = next((rows for _name, rows in sheets if any(any(c.strip() for c in r) for r in rows)), [])
+        return records_from_rows(first)
     content = csv_path.read_text(encoding="utf-8-sig")
     return parse_bulk_rows(content)
 
@@ -388,6 +412,7 @@ def write_env_file(env_path: Path, data: dict[str, str], *, passwords_in: str = 
             f"RESUME_PATH={format_env_value(data.get('RESUME_PATH', ''))}",
             f"DEFAULT_ROLE={format_env_value(data.get('DEFAULT_ROLE', core.DEFAULT_ROLE_FALLBACK))}",
             f"DAILY_LIMIT={format_env_value(data.get('DAILY_LIMIT', str(core.DEFAULT_DAILY_LIMIT)))}",
+            f"COMPANY_DAILY_LIMIT={format_env_value(data.get('COMPANY_DAILY_LIMIT', str(core.DEFAULT_COMPANY_DAILY_LIMIT)))}",
             f"MIN_DELAY_SECONDS={format_env_value(data.get('MIN_DELAY_SECONDS', str(int(core.DEFAULT_MIN_DELAY))))}",
             f"MAX_DELAY_SECONDS={format_env_value(data.get('MAX_DELAY_SECONDS', str(int(core.DEFAULT_MAX_DELAY))))}",
             f"FOLLOWUP_DAYS={format_env_value(data.get('FOLLOWUP_DAYS', str(core.DEFAULT_FOLLOWUP_DAYS)))}",
