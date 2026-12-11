@@ -73,7 +73,7 @@ class RecruitersViewMixin:
         self._tip(self.btn_skip_rec, "Hold back / un-skip selected row(s) during sends")
         self.btn_stage_rec = FlatButton(toolbar, "Stage ▾", self._popup_stage_menu, t, variant="secondary", font_spec=(self.ui_font, 8), padx=self._s(8), pady=self._s(3))
         self.btn_stage_rec.pack(side="right", padx=(0, self._s(5)))
-        self._tip(self.btn_stage_rec, "Mark selected row(s) as Interview, Offer, Rejected or No response (never emailed again)")
+        self._tip(self.btn_stage_rec, "Mark selected row(s) as Interview, Offer, Rejected, No response or Bounced (never emailed again)")
         self.btn_replied_rec = FlatButton(toolbar, "★ Replied", self.toggle_replied_selected, t, variant="replied", font_spec=(self.ui_font, 8, "bold"), padx=self._s(8), pady=self._s(3))
         self.btn_replied_rec.pack(side="right", padx=(0, self._s(5)))
         self._tip(self.btn_replied_rec, "Toggle Replied status (always skipped during sends)")
@@ -163,6 +163,7 @@ class RecruitersViewMixin:
         self.rec_tree.tag_configure("followup", background=t["followup_row_bg"], foreground=t["followup"])
         self.rec_tree.tag_configure("skip", background=t["skip_row_bg"], foreground=t["skip_row_fg"])
         self.rec_tree.tag_configure("failed", background=t["failed_row_bg"], foreground=t["danger"])
+        self.rec_tree.tag_configure("bounced", background=t["failed_row_bg"], foreground=t["danger"])
         self.rec_tree.tag_configure("issue", background=t["issue_row_bg"], foreground=t["warn"])
 
         y_scroll = ttk.Scrollbar(table_wrap, orient="vertical", command=self.rec_tree.yview)

@@ -205,8 +205,15 @@ class ContactsMixin:
         if "notes" in c:
             row[c["notes"]] = dlg.result["notes"]
         row[c["status"]] = dlg.result["status"]
+        if (
+            initial["status"] == core.BOUNCED
+            and dlg.result["status"] == core.BOUNCED
+            and dlg.result["email"].strip().lower() != initial["email"].lower()
+        ):
+            # A new address for a contact whose old one bounced: ready to email again.
+            row[c["status"]] = ""
         # Keep the sent date for anything that was emailed (sent or a later stage).
-        if dlg.result["status"] != "sent" and not core.is_stage_status(dlg.result["status"]):
+        if row[c["status"]] != "sent" and not core.is_stage_status(row[c["status"]]):
             row[c["sent_at"]] = ""
 
         if self._save_csv_or_warn():

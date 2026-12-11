@@ -14,7 +14,7 @@ from send_emails import normalize_status, parse_sent_datetime
 
 # Statuses that mean the person answered (a rejection is still an answer).
 ANSWERED = frozenset({"replied", "interview", "offer", "rejected"})
-STAGE_ORDER = ("replied", "interview", "offer", "rejected", "no response")
+STAGE_ORDER = ("replied", "interview", "offer", "rejected", "no response", "bounced")
 NO_COMPANY = "(no company)"
 NOT_RECORDED = "Not recorded"  # sends from before the sent log had a template column
 
@@ -127,7 +127,7 @@ def compute_stats(
         status = normalize_status(row.get(col_map["status"]))
         company = (row.get(col_map["company"]) or "").strip()
         contacts[email] = (status, company)
-        if email not in first_send and (status == "sent" or status in ANSWERED or status == "no response"):
+        if email not in first_send and (status == "sent" or status in STAGE_ORDER):
             when = parse_sent_datetime(row.get(col_map["sent_at"]) or "")
             first_send[email] = {}
             if when:

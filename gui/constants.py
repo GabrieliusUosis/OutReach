@@ -142,6 +142,7 @@ FILTER_OPTIONS = (
     "Offer",
     "Rejected",
     "No response",
+    "Bounced",
     "Skipped",
     "Failed",
     "Issues",
@@ -164,6 +165,7 @@ OPTIONAL_FILTER_PILLS = (
     ("Offer", "Offer"),
     ("Rejected", "Rejected"),
     ("No response", "No response"),
+    ("Bounced", "Bounced"),
     ("Skipped", "Skipped"),
     ("Failed", "Failed"),
     ("Issues", "Issues"),
@@ -190,6 +192,7 @@ STATUS_SORT_ORDER = {
     "Offer": 9,
     "Rejected": 10,
     "No response": 11,
+    "Bounced": 1,  # next to Failed: both need the address or account fixing
 }
 
 
@@ -201,6 +204,7 @@ STAGES = (
     ("offer", "Offer", "offer"),
     ("rejected", "Rejected", "closed"),
     ("no response", "No response", "closed"),
+    ("bounced", "Bounced", "bounced"),  # the address doesn't exist; fixing the email clears it
 )
 
 
